@@ -1,0 +1,4 @@
+tmp_qa/
+*.mux.mp4
+.DS_Store
+node_modules/
