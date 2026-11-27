@@ -552,7 +552,8 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
     potions: carryStats?.potions ?? 2,
     hasKey: !levelData.keyItem,
     depth,
-    controlMode: 'auto',
+    controlMode: 'manual',
+    dead: false,
     torchWorldPos: new THREE.Vector3(spawn.x, 1.35, spawn.z),
     torchIntensity: 1.0,
     isSwinging: false,
@@ -980,28 +981,36 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
     cb.onCameraShake?.(0.28);
     hudDirty = true;
 
-    // Heroic Second-Wind: ensures endless self-playing demo never stalls on game over!
     if (player.hp <= 0) {
-      player.hp = Math.min(player.maxHp, 4);
-      player.invulnTimer = 1.4;
-      heroModel.triggerFlash(0xffdf80, 0.35);
-      particles?.emitPickup?.(player, 'secondwind');
-      cb.onSound?.('potion');
-      cb.onEvent?.('SECOND WIND!', 'heal');
-      cb.onCameraShake?.(0.42);
-      // Knockback burst pushing nearby monsters away
-      for (const e of enemies) {
-        if (!e.alive) continue;
-        const ex = e.x - player.x;
-        const ez = e.z - player.z;
-        const dist = Math.hypot(ex, ez);
-        if (dist < 4.0 && dist > 0.001) {
-          const push = e.isBoss ? 3.5 : 8.0;
-          e.kbX += (ex / dist) * push;
-          e.kbZ += (ez / dist) * push;
-          e.hitTimer = 0.22;
-          e.model.triggerFlash(0xffdf80, 0.18);
+      if (autoPlayEnabled) {
+        // Safeguard only when automated demo bot is explicitly enabled
+        player.hp = Math.min(player.maxHp, 4);
+        player.invulnTimer = 1.4;
+        heroModel.triggerFlash(0xffdf80, 0.35);
+        particles?.emitPickup?.(player, 'secondwind');
+        cb.onSound?.('potion');
+        cb.onEvent?.('SECOND WIND!', 'heal');
+        cb.onCameraShake?.(0.42);
+        for (const e of enemies) {
+          if (!e.alive) continue;
+          const ex = e.x - player.x;
+          const ez = e.z - player.z;
+          const dist = Math.hypot(ex, ez);
+          if (dist < 4.0 && dist > 0.001) {
+            const push = e.isBoss ? 3.5 : 8.0;
+            e.kbX += (ex / dist) * push;
+            e.kbZ += (ez / dist) * push;
+            e.hitTimer = 0.22;
+            e.model.triggerFlash(0xffdf80, 0.18);
+          }
         }
+      } else if (!player.dead) {
+        player.dead = true;
+        player.isSwinging = false;
+        player.swingTimer = 0;
+        cb.onEvent?.('YOU HAVE FALLEN', 'boss');
+        cb.onCameraShake?.(0.55);
+        cb.onPlayerDeath?.(getStats());
       }
       hudDirty = true;
     }
@@ -1154,10 +1163,22 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
   }
 
   // ---- Manual Input State ----
-  // Supports BOTH screen-space { screenDx, screenDz, attack, potion }
-  // AND pre-projected world-space { moveX, moveZ, dx, dz, attack, potion, active }
-  const manualInput = { worldDx: 0, worldDz: 0, attack: false, potion: false, active: false };
+  // Supports BOTH screen-space { screenDx, screenDz, attack, potion, aimAngle }
+  // AND pre-projected world-space { moveX, moveZ, dx, dz, attack, potion, aimAngle, active }
+  const manualInput = { worldDx: 0, worldDz: 0, attack: false, potion: false, aimAngle: null, active: false };
   let manualIdleTimer = 0;
+  let autoPlayEnabled = false;
+
+  function setAutoPlay(enabled) {
+    autoPlayEnabled = !!enabled;
+    player.controlMode = autoPlayEnabled ? 'auto' : 'manual';
+    if (autoPlayEnabled) {
+      aiPath = null;
+      currentObj = null;
+    }
+    hudDirty = true;
+    return autoPlayEnabled;
+  }
 
   function setManualInput(input) {
     if (!input) return;
@@ -1193,6 +1214,7 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
     manualInput.worldDz = wz;
     manualInput.attack = atk;
     manualInput.potion = pot;
+    manualInput.aimAngle = typeof input.aimAngle === 'number' ? input.aimAngle : null;
     manualInput.active = isActive;
 
     if (isActive) {
@@ -1913,12 +1935,12 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
     let wantsMove = false;
     const playerSpeed = 4.45;
 
-    if (player.controlMode === 'manual') {
+    if (!player.dead && player.controlMode === 'manual') {
       const mag = Math.hypot(manualInput.worldDx, manualInput.worldDz);
       const hasInput = manualInput.active || mag > 0.08 || manualInput.attack || manualInput.potion;
       if (hasInput) {
         manualIdleTimer = 0;
-      } else {
+      } else if (autoPlayEnabled) {
         manualIdleTimer += safeDt;
         if (manualIdleTimer >= MANUAL_IDLE_TIMEOUT) {
           player.controlMode = 'auto';
@@ -1941,24 +1963,27 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
         }
 
         if (manualInput.attack) {
-          // Gently snap swing aim toward a close enemy in front if one is nearby
-          let aimAngle = null;
-          let bestDist = 3.0;
-          for (const e of enemies) {
-            if (!e.alive) continue;
-            const d = Math.hypot(e.x - player.x, e.z - player.z);
-            if (d < bestDist) {
-              bestDist = d;
-              aimAngle = Math.atan2(e.x - player.x, e.z - player.z);
+          let aimAngle = manualInput.aimAngle;
+          if (aimAngle === null) {
+            // Gently snap swing aim toward a close enemy in front if one is nearby
+            let bestDist = 3.0;
+            for (const e of enemies) {
+              if (!e.alive) continue;
+              const d = Math.hypot(e.x - player.x, e.z - player.z);
+              if (d < bestDist) {
+                bestDist = d;
+                aimAngle = Math.atan2(e.x - player.x, e.z - player.z);
+              }
             }
           }
           startPlayerSwing(aimAngle);
           manualInput.attack = false;
+          manualInput.aimAngle = null;
         }
       }
     }
 
-    if (player.controlMode === 'auto') {
+    if (!player.dead && autoPlayEnabled && player.controlMode === 'auto') {
       const ai = stepAutoAI(simDt, now);
       moveDirX = ai.moveX;
       moveDirZ = ai.moveZ;
@@ -2190,6 +2215,7 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
     player,
     enemies,
     setManualInput,
+    setAutoPlay,
     update,
     getStats,
     getMinimapData,

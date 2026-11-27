@@ -190,6 +190,7 @@ async function openDeterministicPage(browser) {
   });
   await page.evaluate(() => {
     window.__TORCHLIGHT__.setDeterministic(true);
+    window.__TORCHLIGHT__.setAutoPlay?.(true);
     window.__DEMO_CLOCK__.syncBannerImmediate();
   });
 

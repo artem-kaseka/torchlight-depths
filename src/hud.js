@@ -1171,6 +1171,99 @@ function injectStyles() {
       align-items: center;
       color: #d6b16a;
     }
+
+    /* ---- Gothic Game Over Overlay ---- */
+    .tl-gameover {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(ellipse at center, rgba(14, 8, 12, 0.72) 0%, rgba(4, 6, 11, 0.90) 100%);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 420ms ease;
+      z-index: 40;
+    }
+    .tl-gameover.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .tl-gameover-card {
+      position: relative;
+      min-width: 340px;
+      padding: 26px 34px 24px;
+      text-align: center;
+      background:
+        radial-gradient(120% 100% at 50% 0%, rgba(56, 22, 24, 0.42) 0%, rgba(10, 13, 21, 0.96) 72%);
+      border: 2px solid #090c12;
+      box-shadow:
+        0 0 0 1px #9c7a42,
+        inset 0 0 0 1px rgba(214, 168, 86, 0.25),
+        0 18px 46px rgba(0, 0, 0, 0.88);
+    }
+    .tl-gameover-title {
+      font-family: 'Cinzel', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.24em;
+      color: #e45c4c;
+      text-shadow: 0 2px 14px rgba(220, 48, 36, 0.5), 0 2px 0 #08090e;
+      margin-bottom: 8px;
+    }
+    .tl-gameover-sub {
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      color: #b7a88e;
+      text-transform: uppercase;
+      margin-bottom: 18px;
+    }
+    .tl-gameover-stats {
+      display: flex;
+      justify-content: center;
+      gap: 22px;
+      margin-bottom: 22px;
+      padding: 10px 0;
+      border-top: 1px solid rgba(156, 122, 66, 0.35);
+      border-bottom: 1px solid rgba(156, 122, 66, 0.35);
+      font-size: 12px;
+      color: #e6dac2;
+      letter-spacing: 0.1em;
+    }
+    .tl-gameover-stats strong {
+      display: block;
+      font-size: 16px;
+      color: #f6cf76;
+      margin-top: 2px;
+    }
+    .tl-restart-btn {
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #fae4aa;
+      padding: 10px 22px;
+      background: linear-gradient(180deg, rgba(64, 46, 26, 0.94) 0%, rgba(28, 20, 14, 0.96) 100%);
+      border: 1px solid #090c12;
+      box-shadow:
+        0 0 0 1px #b8914e,
+        inset 0 1px 0 rgba(255, 224, 150, 0.35),
+        0 6px 18px rgba(0, 0, 0, 0.72);
+      transition: transform 120ms ease, box-shadow 160ms ease, color 160ms ease;
+    }
+    .tl-restart-btn:hover {
+      color: #fff2cc;
+      box-shadow:
+        0 0 0 1px #e2b86a,
+        inset 0 1px 0 rgba(255, 232, 168, 0.5),
+        0 0 18px rgba(240, 174, 68, 0.35),
+        0 6px 20px rgba(0, 0, 0, 0.8);
+    }
+    .tl-restart-btn:active {
+      transform: translateY(1px);
+    }
   `;
   document.head.appendChild(style);
 }
@@ -1231,7 +1324,6 @@ export function createHud(container, callbacks = {}) {
             <span class="tl-depth-pip" aria-hidden="true"></span>
             <span class="tl-depth">DEPTH 1</span>
           </span>
-          <span class="tl-mode">AUTO</span>
         </div>
         <div class="tl-vitality">
           <div class="tl-row">
@@ -1306,8 +1398,21 @@ export function createHud(container, callbacks = {}) {
         </div>
       </div>
     </div>
+    <div class="tl-gameover" aria-live="assertive">
+      <div class="tl-gameover-card">
+        ${CORNERS_HTML}
+        <div class="tl-gameover-title">YOU HAVE FALLEN</div>
+        <div class="tl-gameover-sub">THE TORCH FADES IN THE DEPTHS</div>
+        <div class="tl-gameover-stats">
+          <div>DEPTH<strong class="tl-go-depth">1</strong></div>
+          <div>SLAIN<strong class="tl-go-kills">0</strong></div>
+          <div>GOLD<strong class="tl-go-gold">0</strong></div>
+        </div>
+        <button type="button" class="tl-restart-btn">DESCEND AGAIN (R)</button>
+      </div>
+    </div>
     <div class="tl-bottom-right">
-      <span class="tl-key-hint">WASD · SPACE</span>
+      <span class="tl-key-hint manual">WASD · SPACE/CLICK · E POTION</span>
       <button type="button" class="tl-sound-btn" aria-label="Toggle sound">
         <span class="tl-sound-icon">${SVG_SPEAKER_OFF}</span>
         <span class="tl-sound-label">click for sound</span>
@@ -1325,7 +1430,6 @@ export function createHud(container, callbacks = {}) {
 
   const panelEl = root.querySelector('.tl-panel');
   const depthEl = root.querySelector('.tl-depth');
-  const modeEl = root.querySelector('.tl-mode');
   const heartsEl = root.querySelector('.tl-hearts');
   const hpNumEl = root.querySelector('.tl-hp-num');
   const hpBarTrailEl = root.querySelector('.tl-hp-bar-trail');
@@ -1357,6 +1461,17 @@ export function createHud(container, callbacks = {}) {
   const soundBtn = root.querySelector('.tl-sound-btn');
   const soundIconEl = root.querySelector('.tl-sound-icon');
   const soundLabelEl = root.querySelector('.tl-sound-label');
+  const gameOverEl = root.querySelector('.tl-gameover');
+  const goDepthEl = root.querySelector('.tl-go-depth');
+  const goKillsEl = root.querySelector('.tl-go-kills');
+  const goGoldEl = root.querySelector('.tl-go-gold');
+  const restartBtn = root.querySelector('.tl-restart-btn');
+  let onRestartHandler = null;
+
+  restartBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (onRestartHandler) onRestartHandler();
+  });
 
   soundBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1464,11 +1579,6 @@ export function createHud(container, callbacks = {}) {
     if (!stats) return;
     const depth = Math.max(1, Math.round(stats.depth || 1));
     depthEl.textContent = `DEPTH ${depth}`;
-
-    const isManual = String(stats.controlMode || 'auto').toLowerCase() === 'manual';
-    modeEl.textContent = isManual ? 'MANUAL' : 'AUTO';
-    modeEl.classList.toggle('manual', isManual);
-    keyHintEl.classList.toggle('manual', isManual);
 
     renderHearts(stats.hp, stats.maxHp);
 
@@ -2151,6 +2261,20 @@ export function createHud(container, callbacks = {}) {
     }
   }
 
+  function showGameOver(stats, onRestart) {
+    onRestartHandler = typeof onRestart === 'function' ? onRestart : null;
+    if (stats) {
+      goDepthEl.textContent = String(Math.max(1, Math.round(stats.depth || 1)));
+      goKillsEl.textContent = String(Math.floor(stats.kills || 0));
+      goGoldEl.textContent = String(Math.floor(stats.gold || 0));
+    }
+    gameOverEl.classList.add('visible');
+  }
+
+  function hideGameOver() {
+    gameOverEl.classList.remove('visible');
+  }
+
   function dispose() {
     for (const id of activeTimers) {
       clearTimeout(id);
@@ -2171,6 +2295,8 @@ export function createHud(container, callbacks = {}) {
     spawnFloatingText,
     updateFloatingTexts,
     clearFloatingTexts,
+    showGameOver,
+    hideGameOver,
     dispose,
   };
 }

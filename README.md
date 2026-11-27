@@ -2,13 +2,21 @@
 
 # TORCHLIGHT DEPTHS
 
-A self-playing 3D isometric dungeon explorer built in Three.js and delivered as a single offline self-contained HTML file ([torchlight-depths.html](torchlight-depths.html)).
+A dark-fantasy 3D isometric dungeon crawler built in Three.js and delivered as a single offline self-contained HTML file ([torchlight-depths.html](torchlight-depths.html)).
 
-A lone hooded adventurer carrying a burning torch and broadsword explores a gritty stone dungeon room by room — fighting skeletons, giant rats, mossy slimes, and towering Crypt Warden bosses, looting chests, unlocking sealed stairwells, and descending endlessly deeper. Plays itself immediately on load with zero input, or take over seamlessly at any time with **WASD / Arrow Keys + Space** (or a **Gamepad**).
+Explore procedural stone crypts room by room with a burning torch and steel broadsword — fighting skeletons, sewer rats, mossy slimes, and Dread-Lord Crypt Warden bosses, looting chests, unlocking sealed stairwells, and descending deeper into the depths.
 
-![Key Shrine & Minimap](assets/preview-shrine.png)
+![Runic Combat & Minimap](assets/preview-shrine.png)
 ![Depth 2 — The Sunken Crypt](assets/preview-depth2.png)
 ![Depth 3 — Crypt Warden Boss Fight](assets/preview-boss.png)
+
+## Controls
+
+- **Move:** `WASD` or `Arrow Keys` (or **Gamepad** Left Stick / D-Pad)
+- **Attack (3-Hit Sword Combo):** `Space`, `J`, `Enter`, or **Left Click** (aims toward cursor) / Gamepad `A` / `X` / `RT`
+- **Drink Health Potion:** `E`, `Q`, `H`, or **Right Click** / Gamepad `B` / `Y`
+- **Toggle Sound:** `M` or bottom-right sound button
+- **Restart after Death:** `R`, `Enter`, or click **Descend Again**
 
 ## Demo Video
 
@@ -16,10 +24,8 @@ A lone hooded adventurer carrying a burning torch and broadsword explores a grit
 
 ## Highlights
 
-- **Torchlight & Miniature Diorama Rendering**: Flickering shadow-casting player torch (`PCFSoftShadowMap`), pooled warm wall torches & braziers, cold blue magic rune rings & volumetric moonlight god-rays, animated firelight-reflecting wet puddles, half-resolution selective warm bloom, highlight-weighted depth-aware tilt-shift bokeh, subtle 32-level 4×4 Bayer dithering, vignette, and film grain.
-- **Procedural Dungeon & Cut-Away Architecture**: Multi-room stone dungeons with cut-away front walls, pillars, iron-barred cells, wooden & locked exit doors, descending stone stairs, chests, barrels, crates, hanging chains, archways, floor candles, banners, cobwebs, spike plates, swinging pendulum blades, and cycling depth themes.
-- **Expressive Combat & Self-Playing AI**: Dynamic 3-segment flowing hero cloak, 3-hit sword combo animations, micro-hitstop, lingering bone/ooze aftermath, monster telegraphs, Crypt Warden ground-slam & furnace cleave, no-corner-cutting A* pathfinding, solid collision, and seamless manual/auto handoff.
-- **Handcrafted Pixel HUD & Procedural Web Audio**: Hammered-iron & brass HUD frames, reactive hearts, top-right fog-of-war minimap, Soulsborne trailing boss bar, fading event toasts, plus synthesized Web Audio (vaulted-stone reverb, crackling torch fire, dungeon drone, water drips, combat & loot SFX) behind an unobtrusive corner toggle.
+- **AAA Torchlight & Miniature Diorama Rendering**: Flickering `2048×2048` shadow-casting player torch, themed procedural `PMREMGenerator` PBR environment reflections, 12-sample rotated depth SSAO contact shadows, HD-2D tangent-space normal & roughness maps across 4 non-repeating flagstone variants, cut-away carved-slate walls, volumetric moonlight god-rays, arcane rune rings, animated firelight-reflecting wet puddles, selective warm bloom, highlight-weighted depth-aware tilt-shift bokeh, subtle 4×4 Bayer dithering, and drifting low-lying dungeon mist.
+- **Tactile Combat, Bosses & Handcrafted UI**: Dynamic 3-segment flowing hero cloak, 3-hit sword combo animations, micro-hitstop, expanding shockwave rings, lingering molten-to-charred arena scorch decals, 3D-projected floating damage numbers, forged-iron & burnished-brass HUD frames, `N/E/S/W` fog-of-war minimap, Soulsborne winged-skull boss bar, and procedural Web Audio with vaulted-stone dungeon reverb.
 
 ## Play & Build
 

@@ -404,6 +404,16 @@ export function bootTorchlightDepths() {
 
   // Input state
   const keys = new Set();
+  let pointerAttackQueued = false;
+  let pointerPotionQueued = false;
+  let pointerAimAngle = null;
+  let gameOver = false;
+  let autoPlayMode = false;
+
+  const clickRaycaster = new THREE.Raycaster();
+  const clickNdc = new THREE.Vector2();
+  const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const floorHitPoint = new THREE.Vector3();
 
   function unlockAudioOnGesture() {
     if (!audio.isUnlocked()) {
@@ -412,12 +422,59 @@ export function bootTorchlightDepths() {
     }
   }
 
-  window.addEventListener('pointerdown', unlockAudioOnGesture, { passive: true });
+  function restartRun() {
+    gameOver = false;
+    transitionState = null;
+    fadeAmount = 0;
+    damageFlash = 0;
+    keys.clear();
+    pointerAttackQueued = false;
+    pointerPotionQueued = false;
+    pointerAimAngle = null;
+    hud.hideGameOver?.();
+    loadLevel(1, null, true);
+  }
+
+  window.addEventListener('contextmenu', (e) => {
+    if (e.target === renderer.domElement) {
+      e.preventDefault();
+    }
+  });
+  window.addEventListener('pointerdown', (e) => {
+    unlockAudioOnGesture();
+    if (gameOver) return;
+    if (e.target && e.target.closest && e.target.closest('button')) return;
+    if (e.button === 2) {
+      pointerPotionQueued = true;
+      return;
+    }
+    if (e.button === 0) {
+      pointerAttackQueued = true;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && world && world.player) {
+        clickNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        clickNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        clickRaycaster.setFromCamera(clickNdc, camera);
+        if (clickRaycaster.ray.intersectPlane(floorPlane, floorHitPoint)) {
+          const dx = floorHitPoint.x - world.player.x;
+          const dz = floorHitPoint.z - world.player.z;
+          if (Math.hypot(dx, dz) > 0.15) {
+            pointerAimAngle = Math.atan2(dx, dz);
+          }
+        }
+      }
+    }
+  });
   window.addEventListener('keydown', (e) => {
     unlockAudioOnGesture();
     if (e.code === 'KeyM') {
       const muted = audio.toggleMute();
       hud.setSoundState(audio.isUnlocked(), muted);
+      return;
+    }
+    if (gameOver && (e.code === 'KeyR' || e.code === 'Enter' || e.code === 'Space')) {
+      e.preventDefault();
+      restartRun();
       return;
     }
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
@@ -440,8 +497,12 @@ export function bootTorchlightDepths() {
     if (keys.has('KeyW') || keys.has('ArrowUp')) screenY += 1;
     if (keys.has('KeyS') || keys.has('ArrowDown')) screenY -= 1;
 
-    let attack = keys.has('Space') || keys.has('KeyJ') || keys.has('Enter');
-    let potion = keys.has('KeyQ') || keys.has('KeyE');
+    let attack = keys.has('Space') || keys.has('KeyJ') || keys.has('Enter') || pointerAttackQueued;
+    let potion = keys.has('KeyQ') || keys.has('KeyE') || keys.has('KeyH') || pointerPotionQueued;
+    const aimAngle = pointerAttackQueued ? pointerAimAngle : null;
+    pointerAttackQueued = false;
+    pointerPotionQueued = false;
+    pointerAimAngle = null;
 
     // Poll HTML5 Gamepad if connected
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -485,6 +546,7 @@ export function bootTorchlightDepths() {
       dz: moveZ,
       attack,
       potion,
+      aimAngle,
       active,
     };
   }
@@ -522,7 +584,7 @@ export function bootTorchlightDepths() {
       potions: base.potions ?? p?.potions ?? 0,
       hasKey: base.hasKey ?? p?.hasKey ?? false,
       depth: currentDepth,
-      controlMode: base.controlMode ?? p?.controlMode ?? 'auto',
+      controlMode: base.controlMode ?? p?.controlMode ?? 'manual',
       boss,
     };
   }
@@ -643,9 +705,15 @@ export function bootTorchlightDepths() {
     onCameraShake(amount) {
       shakeAmount = Math.min(1.0, Math.max(shakeAmount, Number(amount) || 0.25));
     },
+    onPlayerDeath(stats) {
+      gameOver = true;
+      hud.showGameOver?.(buildHudStats(stats), restartRun);
+    },
   };
 
   function loadLevel(depth, carryStats = null, showBanner = true) {
+    gameOver = false;
+    hud.hideGameOver?.();
     hud.clearFloatingTexts?.();
 
     if (world) {
@@ -672,6 +740,9 @@ export function bootTorchlightDepths() {
     applyDepthAtmosphere(currentDepth, levelData.theme);
 
     world = createGameWorld(scene, levelData, particles, callbacks, carryStats);
+    if (autoPlayMode && typeof world.setAutoPlay === 'function') {
+      world.setAutoPlay(true);
+    }
 
     // Snap camera immediately to player spawn
     const px = world.player ? world.player.x : (levelData.spawnPos ? levelData.spawnPos.x : 0);
@@ -927,7 +998,8 @@ export function bootTorchlightDepths() {
               kills: p.kills,
               potions: p.potions,
               hasKey: !!p.hasKey,
-              controlMode: p.controlMode || 'auto',
+              controlMode: p.controlMode || 'manual',
+              dead: !!p.dead,
               isSwinging: !!p.isSwinging,
             }
           : null,
@@ -965,6 +1037,17 @@ export function bootTorchlightDepths() {
       fadeAmount = 0;
       loadLevel(targetDepth, carry, true);
       stepSimulation(1 / 60);
+      return api.getState();
+    },
+    setAutoPlay(enabled) {
+      autoPlayMode = !!enabled;
+      if (world && typeof world.setAutoPlay === 'function') {
+        world.setAutoPlay(autoPlayMode);
+      }
+      return autoPlayMode;
+    },
+    restartRun() {
+      restartRun();
       return api.getState();
     },
     setSoundEventSink(fn) {

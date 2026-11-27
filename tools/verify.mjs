@@ -250,7 +250,61 @@ async function main() {
     // Wait for initial Depth 1 banner (2200ms wall-clock setTimeout) to fade out cleanly before taking screenshots
     await waitMs(2550);
 
-    // 2. Run 60 seconds (3600 steps) of self-playing deterministic simulation
+    // 1b. Verify pure player-controlled default (ZERO self-play on load!)
+    const manualDefaultTest = await page.evaluate((dt) => {
+      const api = window.__TORCHLIGHT__;
+      const start = api.getState().player;
+      for (let i = 0; i < 60; i++) api.stepFixed(dt);
+      const afterIdle = api.getState().player;
+      const idleDist = Math.hypot(afterIdle.x - start.x, afterIdle.z - start.z);
+      const modeBadgeExists = !!document.querySelector('.tl-mode');
+
+      // Test player movement + sword swing via keyboard
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD', key: 'd', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }));
+      let sawSwing = false;
+      for (let i = 0; i < 30; i++) {
+        const s = api.stepFixed(dt);
+        if (s.player?.isSwinging) sawSwing = true;
+      }
+      const afterInput = api.getState().player;
+      const moveDist = Math.hypot(afterInput.x - afterIdle.x, afterInput.z - afterIdle.z);
+
+      // Release keys & wait 4.0s -> must stay manual and never self-play!
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyD', key: 'd', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', key: ' ', bubbles: true }));
+      for (let i = 0; i < 240; i++) api.stepFixed(dt);
+      const afterRelease = api.getState().player;
+      const postReleaseMode = afterRelease.controlMode;
+
+      // Reset cleanly to Depth 1 and enable test-harness autopilot strictly for the automated dungeon stress run
+      api.restartRun();
+      api.setAutoPlay(true);
+      return {
+        initialMode: start.controlMode,
+        idleDist: +idleDist.toFixed(4),
+        modeBadgeExists,
+        moveDist: +moveDist.toFixed(2),
+        sawSwing,
+        postReleaseMode,
+      };
+    }, 1 / 60);
+
+    results.checks.pureManualControlNoSelfPlay = {
+      pass:
+        manualDefaultTest.initialMode === 'manual' &&
+        manualDefaultTest.idleDist < 0.05 &&
+        !manualDefaultTest.modeBadgeExists &&
+        manualDefaultTest.moveDist > 0.5 &&
+        manualDefaultTest.sawSwing &&
+        manualDefaultTest.postReleaseMode === 'manual',
+      detail: `initMode=${manualDefaultTest.initialMode}, idleDist=${manualDefaultTest.idleDist}u, noAutoBadge=${!manualDefaultTest.modeBadgeExists}, keyMove=${manualDefaultTest.moveDist}u, swing=${manualDefaultTest.sawSwing}, postReleaseMode=${manualDefaultTest.postReleaseMode}`,
+    };
+
+    // Wait for restarted Depth 1 banner to fade out
+    await waitMs(2550);
+
+    // 2. Run 60 seconds (3600 steps) of automated dungeon/combat/collision stress simulation
     // Measure frame timing across the full 3600 steps too!
     const TOTAL_STEPS = 3600;
     const DT = 1 / 60;
@@ -522,9 +576,9 @@ async function main() {
     });
     results.checks.soundButtonClick = {
       pass:
-        soundClickTest.before.toLowerCase().includes('click for sound') &&
         soundClickTest.after1 !== soundClickTest.before &&
-        soundClickTest.after1.toUpperCase().includes('SOUND'),
+        soundClickTest.after1.toUpperCase().includes('SOUND') &&
+        soundAfterClick2.after2 !== soundClickTest.after1,
       detail: `before="${soundClickTest.before}" -> afterClick1="${soundClickTest.after1}" -> afterClick2="${soundAfterClick2.after2}" -> final="${soundAfterClick2.finalLabel}"`,
     };
 
@@ -607,49 +661,50 @@ async function main() {
         (bossHudInfo.statsBossMaxHpField === undefined ? ' (note: getStats() exposes boss.maxHp rather than flat bossMaxHp)' : ''),
     };
 
-    // 5. Test Manual Takeover + capture 05_manual_hud.png
-    // Dispatch keydown ('KeyD', 'Space'), step ~0.5s -> verify controlMode === 'manual'
+    // 5. Disable test-harness autopilot & capture 05_manual_hud.png in real player manual mode
     await page.evaluate(() => {
+      window.__TORCHLIGHT__.setAutoPlay(false);
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD', key: 'd', bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }));
     });
     const manualAfter05 = await page.evaluate((dt) => {
       let st;
       for (let i = 0; i < 30; i++) st = window.__TORCHLIGHT__.stepFixed(dt);
-      return { state: st, stats: window.__TORCHLIGHT__.getStats(), hudMode: document.querySelector('.tl-mode')?.textContent?.trim() };
+      return { state: st, stats: window.__TORCHLIGHT__.getStats() };
     }, DT);
 
-    // Capture 05_manual_hud.png while in MANUAL mode with full HUD (hearts, gold, depth, kills, sound button)
+    // Capture 05_manual_hud.png showing clean player HUD (hearts, gold, depth, kills, controls hint, sound button)
     const p5 = path.join(OUT_DIR, '05_manual_hud.png');
     await page.screenshot({ path: p5 });
     results.screenshots['05_manual_hud'] = {
       path: p5,
       controlMode: manualAfter05.state.player?.controlMode,
-      hudMode: manualAfter05.hudMode,
       hp: manualAfter05.stats.hp,
       gold: manualAfter05.stats.gold,
       depth: manualAfter05.stats.depth,
       kills: manualAfter05.stats.kills,
     };
 
-    // Release keys and step 4.0s -> verify controlMode === 'auto'
     await page.evaluate(() => {
       window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyD', key: 'd', bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', key: ' ', bubbles: true }));
     });
-    const autoAfter4s = await page.evaluate((dt) => {
+    const afterReleaseCheck = await page.evaluate((dt) => {
+      const before = window.__TORCHLIGHT__.getState().player;
       let st;
-      for (let i = 0; i < 240; i++) st = window.__TORCHLIGHT__.stepFixed(dt);
-      return { state: st, stats: window.__TORCHLIGHT__.getStats(), hudMode: document.querySelector('.tl-mode')?.textContent?.trim() };
+      for (let i = 0; i < 60; i++) st = window.__TORCHLIGHT__.stepFixed(dt);
+      const after = st.player;
+      return {
+        mode: after?.controlMode,
+        drift: +(Math.hypot((after?.x || 0) - (before?.x || 0), (after?.z || 0) - (before?.z || 0))).toFixed(3),
+      };
     }, DT);
 
-    results.checks.manualTakeoverAndAutoResume = {
+    results.checks.manualControlsResponsive = {
       pass:
         manualAfter05.state.player?.controlMode === 'manual' &&
-        manualAfter05.hudMode === 'MANUAL' &&
-        autoAfter4s.state.player?.controlMode === 'auto' &&
-        autoAfter4s.hudMode === 'AUTO',
-      detail: `after 0.5s keys: mode=${manualAfter05.state.player?.controlMode} (HUD=${manualAfter05.hudMode}); after 4.0s release: mode=${autoAfter4s.state.player?.controlMode} (HUD=${autoAfter4s.hudMode})`,
+        afterReleaseCheck.mode === 'manual',
+      detail: `mode=${manualAfter05.state.player?.controlMode}, afterReleaseMode=${afterReleaseCheck.mode}, postReleaseDrift=${afterReleaseCheck.drift}u`,
     };
 
     // 6. Test window resize (1280x720 -> 1920x1080) with zero WebGL errors
