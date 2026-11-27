@@ -818,6 +818,7 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
     }
 
     particles?.emitPickup?.({ x: pos.x, y: 0.4, z: pos.z }, 'gold');
+    cb.onFloatingText?.(pos.x, 1.05, pos.z, `+${goldGain}g`, 'gold');
     cb.onSound?.('chest');
     cb.onSound?.('coin');
     cb.onEvent?.(`+${goldGain} GOLD`, 'gold');
@@ -945,12 +946,15 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
 
   function drinkPotion() {
     if (player.potions <= 0 || player.potionCooldown > 0 || player.hp >= player.maxHp) return false;
+    const prevHp = player.hp;
     player.potions--;
     player.hp = Math.min(player.maxHp, player.hp + 3);
+    const healed = Math.max(1, Math.round(player.hp - prevHp));
     player.potionDuration = 0.68;
     player.potionTimer = player.potionDuration;
     player.potionCooldown = 1.6;
     particles?.emitPickup?.(player, 'potion');
+    cb.onFloatingText?.(player.x, 1.55, player.z, `+${healed} HP`, 'heal');
     cb.onSound?.('potion');
     cb.onEvent?.('POTION +3 HP', 'heal');
     hudDirty = true;
@@ -971,6 +975,7 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
     player.kbZ += (dz / len) * 4.8;
 
     particles?.emitHitSparks?.(player, dx, dz, 10, 0xff7050);
+    cb.onFloatingText?.(player.x, 1.55, player.z, `-${amount}`, 'playerHit');
     cb.onSound?.(soundName);
     cb.onCameraShake?.(0.28);
     hudDirty = true;
@@ -1022,7 +1027,10 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
     particles?.emitHitSparks?.(enemy, dx, dz, sparkCount, isHeavy ? 0xffe082 : 0xffd28a);
     if (isHeavy) {
       particles?.emitFootstepDust?.(enemy, false);
+      particles?.emitShockwave?.(enemy, 1.45, 0xffc44d, 0.26);
     }
+    const floatY = enemy.isBoss ? 2.35 : (enemy.type === 'rat' ? 0.95 : (enemy.type === 'slime' ? 1.15 : 1.45));
+    cb.onFloatingText?.(enemy.x, floatY, enemy.z, isHeavy ? `-${amount}!` : `-${amount}`, isHeavy ? 'crit' : 'hit');
     cb.onSound?.('hit', { isBoss: enemy.isBoss, heavy: isHeavy });
     cb.onCameraShake?.(enemy.isBoss ? (isHeavy ? 0.30 : 0.22) : (isHeavy ? 0.22 : 0.14));
 
@@ -1058,6 +1066,9 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
       cb.onCameraShake?.(enemy.isBoss ? 0.55 : 0.18);
 
       if (enemy.isBoss) {
+        particles?.emitShockwave?.(enemy, 4.4, 0xff6e20, 0.55);
+        particles?.emitShockwave?.(enemy, 3.1, 0xffd262, 0.38, 0.05);
+        particles?.emitScorchDecal?.(enemy, 2.6);
         cb.onEvent?.(`${enemy.name.toUpperCase()} SLAIN!`, 'boss');
       }
 
@@ -1645,6 +1656,9 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
             e.slamImpactDone = true;
             const slamRad = e.slamRadius || 2.85;
             particles?.emitGroundSlam?.(e, slamRad);
+            particles?.emitShockwave?.(e, 3.1, 0xff4620, 0.42);
+            particles?.emitShockwave?.(e, 2.45, 0xffa638, 0.32, 0.06);
+            particles?.emitScorchDecal?.(e, 2.3);
             cb.onSound?.('bossSlam', { isBoss: true });
             cb.onCameraShake?.(0.44);
             if (!e.attackDidHit && distToPlayer <= slamRad + player.radius * 0.45) {

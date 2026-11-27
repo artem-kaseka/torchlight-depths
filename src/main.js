@@ -32,6 +32,239 @@ const CAM_OFFSET = new THREE.Vector3(17.5, 19.5, 17.5);
 const RIM_OFFSET = new THREE.Vector3(-12, 18, -8);
 const INV_SQRT2 = Math.SQRT1_2;
 
+// Procedural 256x128 dark-crypt equirectangular PBR environment map processed via THREE.PMREMGenerator.
+// Gives forged iron pauldrons, steel broadsword, brass crossguard, Crypt Warden dread plate, iron cell bars,
+// and wet stone puddles genuine warm-torch & cool-vault metallic reflections without washing out shadows.
+function createCryptEnvMap(renderer, theme) {
+  if (!renderer || !THREE || typeof THREE.PMREMGenerator !== 'function') return null;
+
+  const W = 256;
+  const H = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const id = (theme && theme.id) || 'crypt';
+  const palettes = {
+    crypt: {
+      zenith: '#16263f',
+      upperVault: '#101b2e',
+      equator: '#0b111c',
+      lowerWall: '#090d16',
+      nadir: '#070a10',
+      skylight: 'rgba(54, 88, 140, 0.34)',
+      torchHot: 'rgba(255, 178, 86, 0.94)',
+      torchMid: 'rgba(201, 106, 34, 0.56)',
+      torchEdge: 'rgba(201, 106, 34, 0.0)',
+      arcaneHot: 'rgba(66, 134, 218, 0.72)',
+      arcaneMid: 'rgba(40, 104, 184, 0.34)',
+      arcaneEdge: 'rgba(40, 104, 184, 0.0)',
+      torches: [
+        [20, 0.48, 22, 16, 1.0],
+        [56, 0.44, 18, 13, 0.88],
+        [94, 0.50, 24, 17, 1.0],
+        [134, 0.45, 17, 13, 0.84],
+        [170, 0.49, 25, 18, 1.0],
+        [208, 0.43, 19, 14, 0.92],
+        [240, 0.51, 21, 15, 0.95],
+      ],
+      arcanes: [
+        [74, 0.31, 24, 16],
+        [192, 0.34, 22, 15],
+      ],
+    },
+    vault: {
+      zenith: '#122d36',
+      upperVault: '#0d212a',
+      equator: '#09131a',
+      lowerWall: '#070e14',
+      nadir: '#060a0e',
+      skylight: 'rgba(42, 106, 124, 0.36)',
+      torchHot: 'rgba(255, 180, 90, 0.92)',
+      torchMid: 'rgba(204, 110, 36, 0.54)',
+      torchEdge: 'rgba(204, 110, 36, 0.0)',
+      arcaneHot: 'rgba(58, 150, 184, 0.76)',
+      arcaneMid: 'rgba(36, 114, 150, 0.38)',
+      arcaneEdge: 'rgba(36, 114, 150, 0.0)',
+      torches: [
+        [18, 0.49, 21, 15, 0.95],
+        [58, 0.45, 18, 13, 0.86],
+        [98, 0.50, 24, 17, 1.0],
+        [138, 0.46, 17, 13, 0.85],
+        [176, 0.48, 23, 16, 0.96],
+        [214, 0.44, 19, 14, 0.9],
+        [244, 0.51, 20, 15, 0.92],
+      ],
+      arcanes: [
+        [76, 0.30, 26, 17],
+        [196, 0.33, 25, 16],
+      ],
+    },
+    ossuary: {
+      zenith: '#1b1a30',
+      upperVault: '#141326',
+      equator: '#0d0b17',
+      lowerWall: '#0a0812',
+      nadir: '#07060b',
+      skylight: 'rgba(72, 64, 126, 0.34)',
+      torchHot: 'rgba(255, 166, 70, 0.96)',
+      torchMid: 'rgba(204, 92, 28, 0.58)',
+      torchEdge: 'rgba(204, 92, 28, 0.0)',
+      arcaneHot: 'rgba(78, 112, 210, 0.66)',
+      arcaneMid: 'rgba(40, 84, 184, 0.30)',
+      arcaneEdge: 'rgba(40, 84, 184, 0.0)',
+      torches: [
+        [14, 0.49, 22, 16, 1.0],
+        [46, 0.44, 18, 13, 0.9],
+        [80, 0.51, 24, 17, 1.0],
+        [114, 0.46, 19, 14, 0.88],
+        [148, 0.50, 25, 18, 1.0],
+        [182, 0.44, 18, 13, 0.9],
+        [212, 0.49, 23, 16, 0.96],
+        [242, 0.46, 19, 14, 0.92],
+      ],
+      arcanes: [
+        [96, 0.30, 22, 15],
+        [200, 0.33, 20, 14],
+      ],
+    },
+  };
+  const pal = palettes[id] || palettes.crypt;
+
+  // 1. Vertical vault-ceiling -> dark dungeon wall equator -> damp stone floor nadir gradient
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, H);
+  baseGrad.addColorStop(0.0, pal.zenith);
+  baseGrad.addColorStop(0.26, pal.upperVault);
+  baseGrad.addColorStop(0.49, pal.equator);
+  baseGrad.addColorStop(0.64, pal.lowerWall);
+  baseGrad.addColorStop(1.0, pal.nadir);
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle vaulted skylight band near zenith so top helmet & pauldron bevels catch cold moonlight sheen
+  const skyBand = ctx.createLinearGradient(0, 0, 0, H * 0.36);
+  skyBand.addColorStop(0.0, pal.skylight);
+  skyBand.addColorStop(0.45, 'rgba(22, 38, 63, 0.14)');
+  skyBand.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = skyBand;
+  ctx.fillRect(0, 0, W, H * 0.36);
+
+  // Helper that wraps soft elliptical radial glows cleanly across the 0/360° equirectangular seam
+  function drawWrappedGlow(cx, cy, rx, ry, stops, alpha = 1.0) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    for (let dx = -W; dx <= W; dx += W) {
+      const x = cx + dx;
+      if (x + rx < 0 || x - rx > W) continue;
+      ctx.save();
+      ctx.translate(x, cy);
+      ctx.scale(1, ry / rx);
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      for (let i = 0; i < stops.length; i++) {
+        grad.addColorStop(stops[i][0], stops[i][1]);
+      }
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // 2. Cold arcane blue accents for cinematic warm-vs-cool metallic specular split
+  for (let i = 0; i < pal.arcanes.length; i++) {
+    const [ax, ayNorm, rx, ry] = pal.arcanes[i];
+    drawWrappedGlow(
+      ax,
+      ayNorm * H,
+      rx,
+      ry,
+      [
+        [0.0, pal.arcaneHot],
+        [0.42, pal.arcaneMid],
+        [1.0, pal.arcaneEdge],
+      ],
+      0.85
+    );
+  }
+
+  // 3. Soft warm flickering-style amber-orange torch reflection pools along the dungeon horizon
+  for (let i = 0; i < pal.torches.length; i++) {
+    const [tx, tyNorm, rx, ry, strength] = pal.torches[i];
+    const ty = tyNorm * H;
+    // Wide warm amber reflection aura
+    drawWrappedGlow(
+      tx,
+      ty,
+      rx * 1.35,
+      ry * 1.25,
+      [
+        [0.0, pal.torchMid],
+        [0.5, 'rgba(182, 86, 24, 0.22)'],
+        [1.0, pal.torchEdge],
+      ],
+      strength * 0.85
+    );
+    // Bright warm amber-gold core highlight for crisp specular glints on steel blades & pauldrons
+    drawWrappedGlow(
+      tx,
+      ty,
+      rx * 0.58,
+      ry * 0.56,
+      [
+        [0.0, '#ffaa48'],
+        [0.35, pal.torchHot],
+        [0.75, pal.torchMid],
+        [1.0, pal.torchEdge],
+      ],
+      strength
+    );
+    // Faint warm damp-floor bounce below each torch pool
+    drawWrappedGlow(
+      tx,
+      H * 0.72,
+      rx * 0.95,
+      ry * 0.45,
+      [
+        [0.0, 'rgba(201, 106, 34, 0.18)'],
+        [1.0, 'rgba(201, 106, 34, 0.0)'],
+      ],
+      strength * 0.7
+    );
+  }
+
+  ctx.restore();
+
+  const envTex = new THREE.CanvasTexture(canvas);
+  envTex.mapping = THREE.EquirectangularReflectionMapping;
+  if ('SRGBColorSpace' in THREE) {
+    envTex.colorSpace = THREE.SRGBColorSpace;
+  } else if ('sRGBEncoding' in THREE) {
+    envTex.encoding = THREE.sRGBEncoding;
+  }
+  envTex.needsUpdate = true;
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const prevAutoClear = renderer.autoClear;
+  let pmremRT = null;
+  try {
+    renderer.autoClear = true;
+    pmremRT = pmrem.fromEquirectangular(envTex);
+  } finally {
+    renderer.autoClear = prevAutoClear;
+    envTex.dispose();
+    pmrem.dispose();
+  }
+  return pmremRT;
+}
+
 export function bootTorchlightDepths() {
   installThreeCompat();
 
@@ -47,6 +280,7 @@ export function bootTorchlightDepths() {
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height);
+  renderer.physicallyCorrectLights = false;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.NoToneMapping;
@@ -63,8 +297,8 @@ export function bootTorchlightDepths() {
 
   // Scene & Deep Midnight Atmospheric Backdrop
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x050810);
-  scene.fog = new THREE.FogExp2(0x050810, 0.015);
+  scene.background = new THREE.Color(0x04070e);
+  scene.fog = new THREE.FogExp2(0x04070e, 0.015);
 
   // True Isometric Long-Lens Perspective Camera (sharp linear depth gradient for tilt-shift)
   const camera = new THREE.PerspectiveCamera(23, width / height, 10, 75);
@@ -72,31 +306,31 @@ export function bootTorchlightDepths() {
   camera.lookAt(0, 0.45, 0);
 
   // Lighting Rig: LIGHT IS THE STAR (deep cold shadows vs. rich warm torchlight)
-  const hemiLight = new THREE.HemisphereLight(0x2c4268, 0x0d1422, 0.39);
+  const hemiLight = new THREE.HemisphereLight(0x2c4268, 0x0d1422, 0.38);
   scene.add(hemiLight);
 
-  const rimLight = new THREE.DirectionalLight(0x46638f, 0.16);
+  const rimLight = new THREE.DirectionalLight(0x46638f, 0.18);
   rimLight.position.copy(RIM_OFFSET);
   scene.add(rimLight);
   scene.add(rimLight.target);
 
-  // Primary player torch light casting dramatic real moving shadows
-  const torchLight = new THREE.PointLight(0xff922e, 5.2, 19.5, 1.45);
+  // Primary player torch light casting razor-crisp real-time 2048x2048 shadows
+  const torchLight = new THREE.PointLight(0xff8e28, 5.0, 19.5, 1.5);
   torchLight.castShadow = true;
-  torchLight.shadow.mapSize.set(1024, 1024);
-  torchLight.shadow.bias = -0.001;
-  torchLight.shadow.normalBias = 0.035;
-  torchLight.shadow.camera.near = 0.25;
-  torchLight.shadow.camera.far = 21;
+  torchLight.shadow.mapSize.set(2048, 2048);
+  torchLight.shadow.bias = -0.0008;
+  torchLight.shadow.normalBias = 0.025;
+  torchLight.shadow.camera.near = 0.22;
+  torchLight.shadow.camera.far = 19.5;
   scene.add(torchLight);
 
   // Soft additive radial glow halo around the hero's moving torch flickering in sync with PointLight
   const heroTorchGlowTex = createSoftGlowTexture();
   const heroTorchGlowMat = new THREE.SpriteMaterial({
     map: heroTorchGlowTex,
-    color: 0xff922e,
+    color: 0xff8a26,
     transparent: true,
-    opacity: 0.30,
+    opacity: 0.28,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -105,13 +339,16 @@ export function bootTorchlightDepths() {
   heroTorchGlow.renderOrder = 6;
   scene.add(heroTorchGlow);
 
-  // Depth-tunable warm torch flicker color endpoints
-  const torchColorLow = new THREE.Color(0xff7c1c);
-  const torchColorHigh = new THREE.Color(0xffa93d);
-  const torchColorCur = new THREE.Color(0xff922e);
+  // Depth-tunable warm amber-copper torch flicker color endpoints
+  const WARM_TORCH_LOW = new THREE.Color(0xff6e14);
+  const WARM_TORCH_HIGH = new THREE.Color(0xffa838);
+  const HERO_FILL_BASE = new THREE.Color(0xff8830);
+  const torchColorLow = WARM_TORCH_LOW.clone();
+  const torchColorHigh = WARM_TORCH_HIGH.clone();
+  const torchColorCur = new THREE.Color(0xff8e28);
 
-  // Gentle warm amber bounce near hero without washing out silhouette
-  const heroFillLight = new THREE.PointLight(0xff9640, 0.14, 4.5, 1.6);
+  // Restrained warm amber bounce near hero so armor and helmet never blow out white
+  const heroFillLight = new THREE.PointLight(0xff8830, 0.10, 3.8, 1.6);
   heroFillLight.castShadow = false;
   scene.add(heroFillLight);
 
@@ -290,6 +527,52 @@ export function bootTorchlightDepths() {
     };
   }
 
+  // Cached procedural PMREM environment maps keyed by theme.id (instant transitions, zero GPU leak)
+  const envMapCache = new Map();
+  let activeEnvThemeId = null;
+
+  function applyCryptEnvMap(theme) {
+    const themeId = (theme && theme.id) || 'crypt';
+    if (themeId === activeEnvThemeId && envMapCache.has(themeId)) {
+      const cached = envMapCache.get(themeId);
+      if (cached && scene.environment !== cached.texture) {
+        scene.environment = cached.texture;
+      }
+      return;
+    }
+
+    let pmremRT = envMapCache.get(themeId);
+    if (!pmremRT) {
+      pmremRT = createCryptEnvMap(renderer, theme);
+      if (pmremRT) {
+        // Safety eviction cap so arbitrary dynamic theme keys never leak GPU memory
+        if (envMapCache.size >= 6) {
+          for (const [oldKey, oldRT] of envMapCache.entries()) {
+            if (oldKey !== themeId && oldKey !== activeEnvThemeId) {
+              if (oldRT && typeof oldRT.dispose === 'function') oldRT.dispose();
+              envMapCache.delete(oldKey);
+              break;
+            }
+          }
+        }
+        envMapCache.set(themeId, pmremRT);
+      }
+    }
+
+    scene.environment = pmremRT ? pmremRT.texture : null;
+    activeEnvThemeId = themeId;
+  }
+
+  function disposeCryptEnvMaps() {
+    scene.environment = null;
+    activeEnvThemeId = null;
+    for (const rt of envMapCache.values()) {
+      if (rt && typeof rt.dispose === 'function') rt.dispose();
+    }
+    envMapCache.clear();
+  }
+  window.addEventListener('beforeunload', disposeCryptEnvMaps);
+
   function applyDepthAtmosphere(depth, themeOverride) {
     const theme = themeOverride || getDepthTheme(depth);
     if (!theme) return;
@@ -301,14 +584,22 @@ export function bootTorchlightDepths() {
     }
     hemiLight.color.setHex(theme.hemiSky);
     hemiLight.groundColor.setHex(theme.hemiGround);
-    hemiLight.intensity = theme.hemiIntensity;
+    hemiLight.intensity = theme.hemiIntensity * 0.97;
 
     rimLight.color.setHex(theme.rimColor);
-    rimLight.intensity = theme.rimIntensity;
+    rimLight.intensity = theme.rimIntensity * 1.12;
 
-    torchColorLow.setHex(theme.torchLow);
-    torchColorHigh.setHex(theme.torchHigh);
-    heroFillLight.color.setHex(theme.torchHigh);
+    // Keep rich warm amber-copper torch endpoints while preserving per-depth atmosphere variation
+    if (theme.id === 'crypt') {
+      torchColorLow.copy(WARM_TORCH_LOW);
+      torchColorHigh.copy(WARM_TORCH_HIGH);
+    } else {
+      torchColorLow.setHex(theme.torchLow).lerp(WARM_TORCH_LOW, 0.42);
+      torchColorHigh.setHex(theme.torchHigh).lerp(WARM_TORCH_HIGH, 0.42);
+    }
+    heroFillLight.color.copy(HERO_FILL_BASE).lerp(torchColorLow, 0.25);
+
+    applyCryptEnvMap(theme);
 
     if (typeof postProcess.setTheme === 'function') {
       postProcess.setTheme(theme);
@@ -329,6 +620,9 @@ export function bootTorchlightDepths() {
     },
     onEvent(text, kind) {
       hud.pushEvent?.(text, kind);
+    },
+    onFloatingText(x, y, z, text, kind) {
+      hud.spawnFloatingText?.(x, y, z, text, kind);
     },
     onLevelComplete(stats) {
       if (transitionState && transitionState.phase === 'out') return;
@@ -352,6 +646,8 @@ export function bootTorchlightDepths() {
   };
 
   function loadLevel(depth, carryStats = null, showBanner = true) {
+    hud.clearFloatingTexts?.();
+
     if (world) {
       world.dispose();
       world = null;
@@ -413,7 +709,7 @@ export function bootTorchlightDepths() {
     const flicker01 = Math.max(0, Math.min(1, 0.5 + 0.5 * flicker));
     const intensityScale = p && typeof p.torchIntensity === 'number' ? p.torchIntensity : 1.0;
 
-    torchLight.intensity = (4.8 + flicker01 * 1.0) * intensityScale;
+    torchLight.intensity = (4.6 + flicker01 * 0.9) * intensityScale;
     torchColorCur.copy(torchColorLow).lerp(torchColorHigh, flicker01);
     torchLight.color.copy(torchColorCur);
     audio.setTorchLevel(intensityScale * (0.85 + 0.3 * flicker01));
@@ -433,11 +729,11 @@ export function bootTorchlightDepths() {
     heroTorchGlowMat.color.copy(torchColorCur);
     const haloScale = (1.28 + flicker01 * 0.24) * Math.min(1.25, intensityScale);
     heroTorchGlow.scale.set(haloScale, haloScale, 1);
-    heroTorchGlowMat.opacity = (0.25 + flicker01 * 0.09) * Math.min(1.18, intensityScale);
+    heroTorchGlowMat.opacity = (0.24 + flicker01 * 0.08) * Math.min(1.18, intensityScale);
 
-    // Gentle warm amber hero bounce
+    // Restrained warm amber hero bounce so metallic armor & helmet stay richly shaded
     heroFillLight.position.set(px + 0.55, py + 2.1, pz + 0.55);
-    heroFillLight.intensity = 0.13 + 0.025 * flicker01;
+    heroFillLight.intensity = 0.095 + 0.015 * flicker01;
 
     // Follow rim light with player so cool sculptural shadows remain uniform across the map
     rimLight.position.set(px + RIM_OFFSET.x, RIM_OFFSET.y, pz + RIM_OFFSET.z);
@@ -542,6 +838,9 @@ export function bootTorchlightDepths() {
     // Update torch rig, hero torch halo, camera, and tilt-shift focus plane
     const torchPos = updateTorchAndCamera(dt, simTime);
 
+    // Update 3D-to-2D projected floating combat text using the freshly updated camera
+    hud.updateFloatingTexts?.(camera, dt);
+
     // Update particles (torch embers, slash arcs, sparks, death bursts)
     if (particles && typeof particles.update === 'function') {
       particles.update(dt, simTime, playerPosVec, torchPos, levelData ? levelData.torchFlames : []);
@@ -564,10 +863,12 @@ export function bootTorchlightDepths() {
       }
     }
 
-    // Render 3D scene -> low-res RT -> selective bloom + highlight-weighted tilt-shift + Bayer dither
+    // Render 3D scene -> reduced-res RT -> SSAO + selective bloom + highlight-weighted tilt-shift + Bayer dither
     postProcess.render(scene, camera, simTime, {
       fade: fadeAmount,
       damageFlash,
+      cameraNear: camera.near,
+      cameraFar: camera.far,
     });
   }
 

@@ -6,129 +6,192 @@ export function createMaterials(textures, theme = null) {
   const isOssuary = theme && theme.id === 'ossuary';
   const isVault = theme && theme.id === 'vault';
 
-  const mats = {
-    floorMat: new THREE.MeshStandardMaterial({
+  const variantsSource =
+    Array.isArray(textures.floorVariants) && textures.floorVariants.length > 0
+      ? textures.floorVariants
+      : [
+          {
+            map: textures.floorMap,
+            normalMap: textures.floorNormal || null,
+            bumpMap: textures.floorBump || null,
+            roughnessMap: textures.floorRoughness || null,
+            emissiveMap: null,
+          },
+        ];
+
+  const floorVariantsMats = variantsSource.map((fv) => {
+    const opts = {
       color: 0xffffff, // multiplied by subtle per-instance tint on floor InstancedMesh
-      map: textures.floorMap,
-      bumpMap: textures.floorBump,
-      bumpScale: 0.062,
-      roughnessMap: textures.floorRoughness,
-      roughness: 1.0, // roughnessMap encodes ~0.82-0.97
+      map: fv.map,
+      roughnessMap: fv.roughnessMap || textures.floorRoughness,
+      roughness: 1.0, // roughnessMap encodes ~0.58-0.70 worn edges/damp mortar, ~0.92 matte stone centers
       metalness: 0.05,
-    }),
+      envMapIntensity: 0.35,
+    };
+    if (fv.normalMap) {
+      opts.normalMap = fv.normalMap;
+      opts.normalScale = new THREE.Vector2(0.52, 0.52);
+    } else if (fv.bumpMap) {
+      opts.bumpMap = fv.bumpMap;
+      opts.bumpScale = 0.04;
+    }
+    if (fv.emissiveMap) {
+      opts.emissive = new THREE.Color(0xff5a14);
+      opts.emissiveMap = fv.emissiveMap;
+      opts.emissiveIntensity = 0.92;
+    }
+    return new THREE.MeshStandardMaterial(opts);
+  });
+
+  const mats = {
+    floorVariantsMats,
+    floorMat: floorVariantsMats[0],
     wallMat: new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: textures.wallMap,
-      bumpMap: textures.wallBump,
-      bumpScale: 0.082,
+      normalMap: textures.wallNormal || null,
+      normalScale: new THREE.Vector2(0.48, 0.48),
       roughnessMap: textures.wallRoughness,
       roughness: 1.0,
       metalness: 0.05,
+      envMapIntensity: 0.35,
     }),
     wallCapMat: new THREE.MeshStandardMaterial({
-      color: 0xd6dde6,
+      color: 0xffffff,
       map: textures.wallCapMap,
-      bumpMap: textures.wallCapBump,
-      bumpScale: 0.036,
-      roughness: 0.92,
-      metalness: 0.06,
+      normalMap: textures.wallCapNormal || null,
+      normalScale: new THREE.Vector2(0.36, 0.36),
+      roughnessMap: textures.wallCapRoughness || null,
+      roughness: textures.wallCapRoughness ? 1.0 : 0.94,
+      metalness: 0.04,
+      envMapIntensity: 0.25,
+    }),
+    cutCapMat: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: textures.cutCapMap || textures.wallCapMap,
+      normalMap: textures.cutCapNormalMap || textures.wallCapNormal || null,
+      normalScale: new THREE.Vector2(0.36, 0.36),
+      roughnessMap: textures.cutCapRoughness || textures.wallCapRoughness || null,
+      roughness: textures.cutCapRoughness ? 1.0 : 0.93,
+      metalness: 0.04,
+      envMapIntensity: 0.25,
     }),
     trimMat: new THREE.MeshStandardMaterial({
-      color: 0xbac3cf,
+      color: 0xc2cbd6,
       map: textures.trimMap,
-      bumpMap: textures.trimBump,
-      bumpScale: 0.064,
-      roughness: 0.89,
+      normalMap: textures.trimNormal || null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: textures.trimRoughness || null,
+      roughness: textures.trimRoughness ? 1.0 : 0.89,
       metalness: 0.06,
+      envMapIntensity: 0.35,
     }),
     woodMat: new THREE.MeshStandardMaterial({
       color: 0xd8c8b6,
       map: textures.woodMap,
-      bumpMap: textures.woodBump,
-      bumpScale: 0.05,
-      roughness: 0.88,
+      normalMap: textures.woodNormal || null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: textures.woodRoughness || null,
+      roughness: textures.woodRoughness ? 1.0 : 0.88,
       metalness: 0.04,
+      envMapIntensity: 0.30,
     }),
     darkWoodMat: new THREE.MeshStandardMaterial({
       color: 0x8f7d6c,
       map: textures.woodMap,
-      bumpMap: textures.woodBump,
-      bumpScale: 0.055,
-      roughness: 0.9,
-      metalness: 0.05,
+      normalMap: textures.woodNormal || null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: textures.woodRoughness || null,
+      roughness: textures.woodRoughness ? 1.0 : 0.9,
+      metalness: 0.04,
+      envMapIntensity: 0.30,
     }),
     ironMat: new THREE.MeshStandardMaterial({
-      color: 0xb8bec8,
+      color: 0xc0c6d0,
       map: textures.ironMap,
-      bumpMap: textures.ironBump,
-      bumpScale: 0.048,
-      roughness: 0.64,
-      metalness: 0.62,
+      normalMap: textures.ironNormal || null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: textures.ironRoughness || null,
+      roughness: 0.38,
+      metalness: 0.72,
+      envMapIntensity: 1.15,
     }),
     steelBladeMat: new THREE.MeshStandardMaterial({
-      color: 0x8d97a4,
+      color: 0x949eab,
       map: textures.ironMap,
-      bumpMap: textures.ironBump,
-      bumpScale: 0.028,
-      roughness: 0.4,
-      metalness: 0.8,
+      normalMap: textures.ironNormal || null,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: textures.ironRoughness || null,
+      roughness: 0.32,
+      metalness: 0.84,
+      envMapIntensity: 1.25,
     }),
     goldMat: new THREE.MeshStandardMaterial({
       color: 0xe6b53c,
       emissive: 0x6e4708,
       emissiveIntensity: 0.68,
-      roughness: 0.28,
-      metalness: 0.8,
+      roughness: 0.25,
+      metalness: 0.85,
+      envMapIntensity: 1.4,
     }),
     lockGlowMat: new THREE.MeshStandardMaterial({
       color: 0xf0be42,
       emissive: 0xd48e1a,
       emissiveIntensity: 0.9,
-      roughness: 0.34,
-      metalness: 0.72,
+      roughness: 0.28,
+      metalness: 0.82,
+      envMapIntensity: 1.35,
     }),
     boneMat: new THREE.MeshStandardMaterial({
       color: 0x9e9583,
-      roughness: 0.88,
+      roughness: 0.86,
       metalness: 0.02,
+      envMapIntensity: 0.28,
     }),
     rubbleMat: new THREE.MeshStandardMaterial({
       color: 0x7b838f,
       map: textures.wallMap,
-      bumpMap: textures.wallBump,
-      bumpScale: 0.055,
-      roughness: 0.94,
-      metalness: 0.03,
+      normalMap: textures.wallNormal || null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: textures.wallRoughness || null,
+      roughness: textures.wallRoughness ? 1.0 : 0.94,
+      metalness: 0.04,
+      envMapIntensity: 0.32,
     }),
-    // Animated wet puddle surface with scrolling ripple bump & mirror-dark specular sheen
+    // Rich dark mirror wet puddle surface with scrolling ripple normalMap & sharp specular firelight sheen
     puddleMat: new THREE.MeshStandardMaterial({
-      color: isVault ? 0x0a161f : 0x0b131e,
+      color: isVault ? 0x07131d : 0x080f19,
       alphaMap: textures.puddleAlpha,
-      bumpMap: textures.puddleRippleBump,
-      bumpScale: 0.024,
-      roughness: 0.055,
-      metalness: 0.78,
+      normalMap: textures.puddleRippleNormal || null,
+      normalScale: new THREE.Vector2(0.32, 0.32),
+      bumpMap: textures.puddleRippleNormal ? null : textures.puddleRippleBump,
+      bumpScale: 0.02,
+      roughness: 0.03,
+      metalness: 0.82,
+      envMapIntensity: 1.55,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.92,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
     }),
+    // Crisp darkened damp-stone outer halo ring framing each puddle
     puddleEdgeMat: new THREE.MeshStandardMaterial({
-      color: 0x05080d,
+      color: 0x03060b,
       alphaMap: textures.puddleAlpha,
-      roughness: 0.42,
-      metalness: 0.16,
+      roughness: 0.34,
+      metalness: 0.22,
+      envMapIntensity: 0.55,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.64,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     }),
-    // Faint additive warm reflection glint template (cloned per puddle to track nearby torch/moonlight)
+    // Additive warm firelight/moonlight specular reflection glint template (cloned per puddle)
     puddleGlintMat: new THREE.MeshBasicMaterial({
       map: textures.softGlowMap,
-      color: isOssuary ? 0xff8224 : 0xff983c,
+      color: isOssuary ? 0xff8626 : 0xffa444,
       transparent: true,
       opacity: 0.0,
       blending: THREE.AdditiveBlending,
@@ -174,6 +237,7 @@ export function createMaterials(textures, theme = null) {
       color: 0xcab998,
       roughness: 0.84,
       metalness: 0.02,
+      envMapIntensity: 0.30,
     }),
     candleGlowMat: new THREE.SpriteMaterial({
       map: textures.softGlowMap,
@@ -199,6 +263,7 @@ export function createMaterials(textures, theme = null) {
           side: THREE.DoubleSide,
           roughness: 0.94,
           metalness: 0.02,
+          envMapIntensity: 0.20,
         })
     ),
     runeMat: new THREE.MeshBasicMaterial({
@@ -272,10 +337,12 @@ export function createMaterials(textures, theme = null) {
     spikePlateMat: new THREE.MeshStandardMaterial({
       color: 0xc2c7cf,
       map: textures.spikePlateMap,
-      bumpMap: textures.spikePlateBump,
-      bumpScale: 0.04,
-      roughness: 0.72,
-      metalness: 0.52,
+      normalMap: textures.spikePlateNormal || null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: textures.spikePlateRoughness || null,
+      roughness: 0.38,
+      metalness: 0.72,
+      envMapIntensity: 1.15,
     }),
     warningMat: new THREE.MeshBasicMaterial({
       color: 0xff9444,
@@ -311,24 +378,29 @@ export function createMaterials(textures, theme = null) {
       emissiveIntensity: isOssuary ? 1.55 : 1.38,
       roughness: 0.92,
       metalness: 0.05,
+      envMapIntensity: 0.20,
     }),
     stairRimMat: new THREE.MeshStandardMaterial({
       color: 0x5c6676,
       map: textures.trimMap,
-      bumpMap: textures.trimBump,
-      bumpScale: 0.058,
-      roughness: 0.92,
+      normalMap: textures.trimNormal || null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: textures.trimRoughness || null,
+      roughness: textures.trimRoughness ? 1.0 : 0.92,
       metalness: 0.06,
+      envMapIntensity: 0.35,
     }),
     stairStepMats: [0x6e7888, 0x505968, 0x38404d, 0x242a35, 0x131721, 0x06080d].map(
       (hex) =>
         new THREE.MeshStandardMaterial({
           color: hex,
           map: textures.floorMap,
-          bumpMap: textures.floorBump,
-          bumpScale: 0.055,
-          roughness: 0.92,
+          normalMap: textures.floorNormal || null,
+          normalScale: new THREE.Vector2(0.48, 0.48),
+          roughnessMap: textures.floorRoughness || null,
+          roughness: textures.floorRoughness ? 1.0 : 0.92,
           metalness: 0.04,
+          envMapIntensity: 0.30,
         })
     ),
     stairGlowMat: new THREE.MeshBasicMaterial({
@@ -349,21 +421,52 @@ export function createMaterials(textures, theme = null) {
       color: 0xb82432,
       emissive: 0x6b0d17,
       emissiveIntensity: 0.72,
-      roughness: 0.25,
-      metalness: 0.1,
+      roughness: 0.18,
+      metalness: 0.12,
+      envMapIntensity: 1.15,
     }),
     darkPitMat: new THREE.MeshBasicMaterial({
       color: 0x06080d,
     }),
+    alcoveDarkMat: new THREE.MeshStandardMaterial({
+      color: 0x07090f,
+      roughness: 0.96,
+      metalness: 0.02,
+      envMapIntensity: 0.12,
+    }),
+    emberFissureMat: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: textures.emberFissureMap || null,
+      emissive: 0xff5a12,
+      emissiveMap: textures.emberFissureEmissive || null,
+      emissiveIntensity: 1.55,
+      normalMap: textures.emberFissureNormal || null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughness: 0.86,
+      metalness: 0.08,
+      envMapIntensity: 0.30,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
   };
 
   mats.dispose = () => {
+    const disposed = new Set();
     for (const [k, v] of Object.entries(mats)) {
       if (k === 'dispose') continue;
       if (Array.isArray(v)) {
-        for (const m of v) m.dispose();
-      } else if (v && typeof v.dispose === 'function') {
+        for (const m of v) {
+          if (m && !disposed.has(m) && typeof m.dispose === 'function') {
+            m.dispose();
+            disposed.add(m);
+          }
+        }
+      } else if (v && !disposed.has(v) && typeof v.dispose === 'function') {
         v.dispose();
+        disposed.add(v);
       }
     }
   };
@@ -885,25 +988,75 @@ export function createWallTorch(materials, direction = 'south') {
   soot.position.set(0, 2.15, 0.014);
   group.add(soot);
 
-  // Iron backplate & sconce arm
-  const backplate = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.34, 0.06), materials.ironMat), false, true);
-  backplate.position.set(0, 1.55, 0.03);
+  // Ornate gothic wrought-iron sconce backplate with pointed finial tips & bolted bosses
+  const backplate = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.42, 0.055), materials.ironMat), false, true);
+  backplate.position.set(0, 1.54, 0.028);
   group.add(backplate);
 
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.26), materials.ironMat);
-  arm.position.set(0, 1.56, 0.16);
+  const finialGeo = new THREE.ConeGeometry(0.085, 0.14, 4);
+  const topFinial = new THREE.Mesh(finialGeo, materials.ironMat);
+  topFinial.position.set(0, 1.81, 0.032);
+  topFinial.rotation.y = Math.PI * 0.25;
+  group.add(topFinial);
+
+  const botFinial = new THREE.Mesh(finialGeo, materials.ironMat);
+  botFinial.position.set(0, 1.27, 0.032);
+  botFinial.rotation.z = Math.PI;
+  botFinial.rotation.y = Math.PI * 0.25;
+  group.add(botFinial);
+
+  // Horizontal wrought-iron arm + lower diagonal gothic support strut
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.058, 0.28), materials.ironMat);
+  arm.position.set(0, 1.62, 0.16);
   group.add(arm);
 
+  const strut = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.26, 0.044), materials.ironMat);
+  strut.position.set(0, 1.49, 0.14);
+  strut.rotation.x = 0.72;
+  group.add(strut);
+
+  // Wrought-iron clamping ring collar around the angled torch shaft
+  const clampCollar = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.016, 6, 10), materials.ironMat);
+  clampCollar.position.set(0, 1.63, 0.28);
+  clampCollar.rotation.x = Math.PI * 0.5 + 0.24;
+  group.add(clampCollar);
+
   // Angled wooden torch stick
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.03, 0.48, 6), materials.darkWoodMat);
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.028, 0.50, 6), materials.darkWoodMat);
   stick.position.set(0, 1.68, 0.28);
-  stick.rotation.x = 0.26;
+  stick.rotation.x = 0.25;
   group.add(stick);
 
-  // Iron fire cup
-  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.055, 0.12, 7), materials.ironMat);
-  cup.position.set(0, 1.9, 0.34);
+  // Iron fire-bowl cup + gothic iron fire-cage rings & vertical ribs
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.056, 0.11, 8), materials.ironMat);
+  cup.position.set(0, 1.89, 0.34);
   group.add(cup);
+
+  const cageRingLower = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.014, 6, 12), materials.ironMat);
+  cageRingLower.position.set(0, 1.94, 0.345);
+  cageRingLower.rotation.x = Math.PI * 0.5;
+  group.add(cageRingLower);
+
+  const cageRingUpper = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.013, 6, 12), materials.ironMat);
+  cageRingUpper.position.set(0, 2.02, 0.35);
+  cageRingUpper.rotation.x = Math.PI * 0.5;
+  group.add(cageRingUpper);
+
+  const ribGeo = new THREE.BoxGeometry(0.016, 0.14, 0.016);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + Math.PI * 0.25;
+    const rib = new THREE.Mesh(ribGeo, materials.ironMat);
+    rib.position.set(Math.cos(a) * 0.102, 1.97, 0.348 + Math.sin(a) * 0.102);
+    rib.rotation.z = -Math.cos(a) * 0.16;
+    rib.rotation.x = Math.sin(a) * 0.16;
+    group.add(rib);
+  }
+
+  // Warm glowing ember coal bed nested inside the wrought-iron fire-cage
+  const emberBed = new THREE.Mesh(new THREE.DodecahedronGeometry(0.072, 0), materials.emberMat);
+  emberBed.position.set(0, 1.945, 0.348);
+  emberBed.scale.set(1.08, 0.68, 1.08);
+  group.add(emberBed);
 
   // Layered translucent additive flickering flame cluster
   const flameMesh = buildLayeredFlame(materials, {
@@ -915,21 +1068,21 @@ export function createWallTorch(materials, direction = 'south') {
       { radius: 0.082, height: 0.27, x: -0.032, y: 0.005, z: -0.024, rotZ: 0.17, rotX: -0.1, phaseOffset: 4.3, tip: true },
     ],
   });
-  flameMesh.position.set(0, 1.94, 0.35);
+  flameMesh.position.set(0, 1.96, 0.35);
   group.add(flameMesh);
 
   // Soft warm camera-facing radial additive glow halo into the misty dungeon air
   const glowMat = materials.torchGlowMat.clone();
   const glowSprite = new THREE.Sprite(glowMat);
-  glowSprite.position.set(0, 2.08, 0.36);
-  glowSprite.scale.set(1.45, 1.45, 1);
+  glowSprite.position.set(0, 2.09, 0.36);
+  glowSprite.scale.set(1.48, 1.48, 1);
   glowSprite.renderOrder = 5;
   group.add(glowSprite);
 
   const flameOffset =
     direction === 'east'
-      ? { x: 0.35, y: 2.06, z: 0 }
-      : { x: 0, y: 2.06, z: 0.35 };
+      ? { x: 0.35, y: 2.07, z: 0 }
+      : { x: 0, y: 2.07, z: 0.35 };
 
   return { group, flameMesh, glowSprite, flameOffset, baseIntensity: 4.4 };
 }
@@ -1306,18 +1459,29 @@ export function createPuddle(materials, rx = 0.85, rz = 0.72, rot = 0) {
   const THREE = globalThis.THREE;
   const group = new THREE.Group();
 
-  // Subtle irregular wet-stone edge darkening ring underneath
-  const edgeRing = new THREE.Mesh(
-    new THREE.PlaneGeometry(rx * 2.24, rz * 2.24),
+  // Crisp darkened damp-stone outer halo ring underneath
+  const outerHalo = new THREE.Mesh(
+    new THREE.PlaneGeometry(rx * 2.34, rz * 2.34),
     materials.puddleEdgeMat
   );
-  edgeRing.rotation.x = -Math.PI * 0.5;
-  edgeRing.rotation.z = rot + 0.16;
-  edgeRing.position.y = -0.004;
-  edgeRing.receiveShadow = true;
-  group.add(edgeRing);
+  outerHalo.rotation.x = -Math.PI * 0.5;
+  outerHalo.rotation.z = rot + 0.14;
+  outerHalo.position.y = -0.005;
+  outerHalo.receiveShadow = true;
+  group.add(outerHalo);
 
-  // Dark mirror-wet reflective water surface with animated ripple bump catching firelight
+  // Tight inner saturated dark-stone rim right around water shoreline
+  const innerRim = new THREE.Mesh(
+    new THREE.PlaneGeometry(rx * 2.12, rz * 2.12),
+    materials.puddleEdgeMat
+  );
+  innerRim.rotation.x = -Math.PI * 0.5;
+  innerRim.rotation.z = rot - 0.05;
+  innerRim.position.y = -0.002;
+  innerRim.receiveShadow = true;
+  group.add(innerRim);
+
+  // Rich dark mirror reflective water surface with animated ripple normalMap catching firelight
   const waterMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(rx * 2, rz * 2),
     materials.puddleMat
@@ -1328,10 +1492,10 @@ export function createPuddle(materials, rx = 0.85, rz = 0.72, rot = 0) {
   waterMesh.receiveShadow = true;
   group.add(waterMesh);
 
-  // Faint additive firelight/moonlight reflection glint sitting inside the puddle surface
+  // Broad warm/cool firelight reflection sheen sitting on the puddle surface
   const glintMat = materials.puddleGlintMat.clone();
   const glintMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(rx * 1.45, rz * 1.45),
+    new THREE.PlaneGeometry(rx * 1.56, rz * 1.56),
     glintMat
   );
   glintMesh.rotation.x = -Math.PI * 0.5;
@@ -1340,11 +1504,165 @@ export function createPuddle(materials, rx = 0.85, rz = 0.72, rot = 0) {
   glintMesh.renderOrder = 2;
   group.add(glintMesh);
 
+  // Concentrated bright specular firelight highlight core dancing on the water ripples
+  const glintCoreMat = materials.puddleGlintMat.clone();
+  const glintCoreMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(rx * 0.72, rz * 0.72),
+    glintCoreMat
+  );
+  glintCoreMesh.rotation.x = -Math.PI * 0.5;
+  glintCoreMesh.rotation.z = rot + 0.35;
+  glintCoreMesh.position.y = 0.006;
+  glintCoreMesh.renderOrder = 3;
+  group.add(glintCoreMesh);
+
   group.userData.glintMesh = glintMesh;
+  group.userData.glintCoreMesh = glintCoreMesh;
   group.userData.rx = rx;
   group.userData.rz = rz;
 
   return group;
+}
+
+// Recessed gothic stone wall skull alcove with perched skull & tiny flickering candle stub
+export function createWallSkullAlcove(materials, direction = 'south', rng) {
+  const THREE = globalThis.THREE;
+  const group = new THREE.Group();
+
+  if (direction === 'east') {
+    group.rotation.y = Math.PI * 0.5;
+  }
+
+  // Dark recessed arch interior cavity (flush against wall face, framed by protruding stone surround)
+  const cavity = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.03), materials.alcoveDarkMat);
+  cavity.position.set(0, 1.44, 0.015);
+  group.add(cavity);
+
+  // Carved stone sill ledge projecting gently from the wall
+  const sill = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.09, 0.22), materials.trimMat), true, true);
+  sill.position.set(0, 1.13, 0.11);
+  group.add(sill);
+
+  const sillCorbel = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.08, 0.14), materials.wallCapMat), false, true);
+  sillCorbel.position.set(0, 1.05, 0.07);
+  group.add(sillCorbel);
+
+  // Left & right carved stone niche jamb columns
+  const jambGeo = new THREE.BoxGeometry(0.10, 0.58, 0.16);
+  for (const sx of [-0.27, 0.27]) {
+    const jamb = setShadow(new THREE.Mesh(jambGeo, materials.trimMat), true, true);
+    jamb.position.set(sx, 1.46, 0.08);
+    group.add(jamb);
+  }
+
+  // Stepped gothic arch header & central carved keystone
+  const archL = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.10, 0.17), materials.trimMat), true, true);
+  archL.position.set(-0.12, 1.78, 0.085);
+  archL.rotation.z = 0.24;
+  group.add(archL);
+
+  const archR = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.10, 0.17), materials.trimMat), true, true);
+  archR.position.set(0.12, 1.78, 0.085);
+  archR.rotation.z = -0.24;
+  group.add(archR);
+
+  const keystone = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.18, 0.20), materials.wallCapMat), true, true);
+  keystone.position.set(0, 1.83, 0.10);
+  group.add(keystone);
+
+  // Perched weathered skull inside the niche
+  const skull = new THREE.Group();
+  const cranium = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.105, 7, 6), materials.boneMat), true, true);
+  cranium.scale.set(0.92, 0.96, 1.04);
+  skull.add(cranium);
+
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.065, 0.085), materials.boneMat);
+  jaw.position.set(0, -0.065, 0.045);
+  skull.add(jaw);
+
+  const eyeGeo = new THREE.BoxGeometry(0.036, 0.032, 0.028);
+  for (const ex of [-0.036, 0.036]) {
+    const eye = new THREE.Mesh(eyeGeo, materials.darkPitMat);
+    eye.position.set(ex, 0.0, 0.09);
+    skull.add(eye);
+  }
+
+  const skullSide = rng() < 0.5 ? -0.075 : 0.075;
+  skull.position.set(skullSide, 1.28, 0.11);
+  skull.rotation.set(-0.08, (rng() - 0.5) * 0.45, (rng() - 0.5) * 0.14);
+  group.add(skull);
+
+  // Tiny melted wax candle stub tucked beside the skull on the sill
+  const candleX = -skullSide * 1.45;
+  const candleH = 0.11 + rng() * 0.05;
+  const candle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.028, 0.032, candleH, 6),
+    materials.candleWaxMat
+  );
+  candle.position.set(candleX, 1.175 + candleH * 0.5, 0.14);
+  group.add(candle);
+
+  const flame = new THREE.Mesh(createFlameTongueGeo(0.022, 0.08), materials.flameInnerMat);
+  flame.position.set(candleX, 1.175 + candleH, 0.14);
+  flame.renderOrder = 4;
+  group.add(flame);
+
+  const glowMat = materials.candleGlowMat.clone();
+  glowMat.opacity = 0.22;
+  const glowSprite = new THREE.Sprite(glowMat);
+  glowSprite.position.set(candleX, 1.22 + candleH, 0.16);
+  glowSprite.scale.set(0.58, 0.58, 1);
+  glowSprite.renderOrder = 5;
+  group.add(glowSprite);
+
+  return { group, flame, glowSprite, phase: rng() * Math.PI * 2 };
+}
+
+// Cracked glowing floor ember grate / volcanic fissure for Depth 3+ Ossuary rooms (walkable, zero collider)
+export function createEmberFissure(materials, rng) {
+  const THREE = globalThis.THREE;
+  const group = new THREE.Group();
+
+  const fissureMat = materials.emberFissureMat.clone();
+  const size = 1.42 + rng() * 0.34;
+  const fissureMesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), fissureMat);
+  fissureMesh.rotation.x = -Math.PI * 0.5;
+  fissureMesh.rotation.z = rng() * Math.PI * 2;
+  fissureMesh.position.y = 0.014;
+  fissureMesh.receiveShadow = true;
+  group.add(fissureMesh);
+
+  // Optional flush forged-iron ember grate bars spanning part of the fissure (~55% chance)
+  if (rng() < 0.55) {
+    const grateRot = (Math.floor(rng() * 2) * Math.PI) / 2;
+    const grate = new THREE.Group();
+    grate.rotation.y = grateRot;
+    const frameGeo = new THREE.BoxGeometry(0.96, 0.024, 0.06);
+    for (const fz of [-0.45, 0.45]) {
+      const fr = setShadow(new THREE.Mesh(frameGeo, materials.ironMat), false, true);
+      fr.position.set(0, 0.012, fz);
+      grate.add(fr);
+    }
+    const barGeo = new THREE.BoxGeometry(0.04, 0.02, 0.90);
+    for (let i = -2; i <= 2; i++) {
+      const bar = setShadow(new THREE.Mesh(barGeo, materials.ironMat), false, true);
+      bar.position.set(i * 0.19, 0.012, 0);
+      grate.add(bar);
+    }
+    group.add(grate);
+  }
+
+  // Subtle warm additive underground ember heat glow hovering just above the crack
+  const glowMat = materials.puddleGlintMat.clone();
+  glowMat.color.setHex(0xff5e14);
+  glowMat.opacity = 0.24;
+  const glowMesh = new THREE.Mesh(new THREE.PlaneGeometry(size * 1.12, size * 1.12), glowMat);
+  glowMesh.rotation.x = -Math.PI * 0.5;
+  glowMesh.position.y = 0.019;
+  glowMesh.renderOrder = 2;
+  group.add(glowMesh);
+
+  return { group, fissureMat, glowMesh, phase: rng() * Math.PI * 2 };
 }
 
 export function createRuneCircle(materials) {

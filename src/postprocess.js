@@ -8,7 +8,7 @@ void main() {
 }
 `;
 
-// Pass 1: 5-tap tent downsample + soft luminance highlight extraction (skips outer midnight void)
+// Pass 1: 5-tap tent downsample + selective firelight/emissive highlight extraction (skips outer midnight void)
 const BLOOM_THRESHOLD_FS = /* glsl */ `
 precision highp float;
 
@@ -24,14 +24,25 @@ vec3 sampleHighlight(vec2 uv) {
   float geomMask = 1.0 - smoothstep(0.9985, 0.9993, z);
   vec3 c = texture2D(tDiffuse, cuv).rgb * geomMask;
   float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  // Soft knee threshold catching torches, embers, glowing eyes, runes, slash arcs & wet glints
-  float threshold = 0.68;
-  float knee = 0.42;
+
+  // Favor warm fiery hues & saturated emissives (torches, flames, embers, runes, eyes, slash arcs)
+  // so neutral lit stone and the hero's helmet stay crisp instead of blowing out to chalky cream
+  float maxC = max(c.r, max(c.g, c.b));
+  float minC = min(c.r, min(c.g, c.b));
+  float sat = (maxC - minC) / max(0.001, maxC);
+  float warmth = clamp((c.r - c.b) / max(0.25, maxC), 0.0, 1.0);
+  float emissiveBias = clamp(sat * 0.76 + warmth * 0.40, 0.0, 1.0);
+
+  // Higher HDR threshold (~1.05 neutral, ~0.82 fiery/saturated emissive) with silky soft knee
+  float threshold = mix(1.05, 0.82, emissiveBias);
+  float knee = 0.28;
   float soft = clamp(lum - threshold + knee, 0.0, 2.0 * knee);
   soft = (soft * soft) / max(0.0001, 4.0 * knee);
   float contrib = max(soft, lum - threshold) / max(0.0001, lum);
+  float selectWeight = mix(0.48, 1.18, emissiveBias);
+
   // Clamp extreme spikes so single-pixel embers bloom smoothly without harsh flickering
-  return min(c * max(0.0, contrib), vec3(3.2));
+  return min(c * max(0.0, contrib) * selectWeight, vec3(2.8));
 }
 
 void main() {
@@ -70,7 +81,7 @@ void main() {
 }
 `;
 
-// Final Composite Pass: Highlight-Weighted Tilt-Shift Bokeh + Edge Macro CA + Selective Firelight Bloom + ACES + 4x4 Bayer Dither
+// Final Composite Pass: Highlight-Weighted Tilt-Shift Bokeh + Focal Micro-Sharpen + 12-Sample Depth SSAO + Selective Firelight Bloom + Cinema Grade + 4x4 Bayer Dither
 const FRAGMENT_SHADER = /* glsl */ `
 precision highp float;
 
@@ -97,20 +108,23 @@ float readRawDepth(vec2 uv) {
   return texture2D(tDepth, clamp(uv, vec2(0.001), vec2(0.999))).x;
 }
 
-float readLinearDepth(vec2 uv) {
-  float z = readRawDepth(uv);
+float linearizeDepth(float z) {
   float ndc = z * 2.0 - 1.0;
   return (2.0 * uCameraNear * uCameraFar) /
          max(0.0001, (uCameraFar + uCameraNear - ndc * (uCameraFar - uCameraNear)));
 }
 
-// Keep background/void samples at deep linear midnight blue-black (~#060912 after tone map + gamma)
+float readLinearDepth(vec2 uv) {
+  return linearizeDepth(readRawDepth(uv));
+}
+
+// Keep background/void samples at deep linear midnight blue-black (~#04070e after tone map + gamma)
 vec3 readSceneColor(vec2 uv) {
   vec2 cuv = clamp(uv, vec2(0.0005), vec2(0.9995));
   vec3 c = texture2D(tDiffuse, cuv).rgb;
   float z = texture2D(tDepth, cuv).x;
   float isVoid = smoothstep(0.9986, 0.9994, z);
-  return mix(c, vec3(0.0018, 0.0034, 0.0085), isVoid);
+  return mix(c, vec3(0.0007, 0.0016, 0.0048), isVoid);
 }
 
 float hash12(vec2 p) {
@@ -138,10 +152,100 @@ vec3 acesFilm(vec3 x) {
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
+// Fast 12-sample (6 rotated opposing pairs) depth-based SSAO & crevice contact shadows.
+// Opposing pairs cancel flat-plane perspective slope on floors & walls while grounding every
+// wall-floor corner, pillar plinth, crate base, and character foot without silhouette halos.
+float computeSSAO(vec2 uv, float centerDepth, float geomMask, vec2 lowCoord) {
+  if (geomMask < 0.01) return 1.0;
+
+  vec2 texel = 1.0 / uLowRes;
+  float resScale = clamp(uLowRes.y / 446.0, 0.78, 1.65);
+  float distScale = clamp(uFocusDepth / max(uCameraNear, centerDepth), 0.74, 1.30);
+  float radiusScale = resScale * distScale;
+
+  // Ordered 4x4 Bayer rotation avoids directional banding and grainy noise clumps
+  float angle = bayer4(lowCoord) * 3.14159265;
+  float ca = cos(angle);
+  float sa = sin(angle);
+  mat2 rot = mat2(ca, -sa, sa, ca);
+
+  // 6 opposing pairs (= 12 samples): tight inner contact ring (4.4-6.8 px) + outer crevice ring (8.8-13.2 px)
+  vec2 pairs[6];
+  pairs[0] = vec2( 1.0000,  0.0000) * 4.4;
+  pairs[1] = vec2( 0.8660,  0.5000) * 10.6;
+  pairs[2] = vec2( 0.5000,  0.8660) * 5.6;
+  pairs[3] = vec2( 0.0000,  1.0000) * 13.2;
+  pairs[4] = vec2(-0.5000,  0.8660) * 6.8;
+  pairs[5] = vec2(-0.8660,  0.5000) * 8.8;
+
+  float occSum = 0.0;
+
+  for (int i = 0; i < 6; i++) {
+    vec2 offset = (rot * pairs[i]) * radiusScale * texel;
+    vec2 uvA = clamp(uv + offset, texel * 0.5, vec2(1.0) - texel * 0.5);
+    vec2 uvB = clamp(uv - offset, texel * 0.5, vec2(1.0) - texel * 0.5);
+
+    float rawA = texture2D(tDepth, uvA).x;
+    float rawB = texture2D(tDepth, uvB).x;
+
+    float gA = 1.0 - smoothstep(0.9984, 0.9992, rawA);
+    float gB = 1.0 - smoothstep(0.9984, 0.9992, rawB);
+
+    float dA = linearizeDepth(rawA);
+    float dB = linearizeDepth(rawB);
+
+    // Positive when neighbor is closer to the camera than the center pixel
+    float diffA = centerDepth - dA;
+    float diffB = centerDepth - dB;
+
+    // Smooth physical range falloff (0.08..1.15 world units) prevents foreground silhouette halos
+    float rangeA = 1.0 - smoothstep(0.72, 1.15, max(0.0, diffA));
+    float rangeB = 1.0 - smoothstep(0.72, 1.15, max(0.0, diffB));
+    float pairValid = min(rangeA, rangeB) * gA * gB;
+
+    float concavity = diffA + diffB;
+    occSum += smoothstep(0.08, 0.54, concavity) * pairValid;
+  }
+
+  float avgOcc = occSum / 6.0;
+  float ao = clamp(1.0 - avgOcc * 1.40, 0.18, 1.0);
+  return mix(1.0, ao, geomMask);
+}
+
+// Depth-guarded micro unsharp mask scaled by (1.0 - coc) for crisp focal clarity without masonry edge ringing
+vec3 applyFocalSharpen(vec2 snappedUv, vec3 col, float centerDepth, float coc, float geomMask) {
+  float sharpWeight = (1.0 - smoothstep(0.0, 0.30, coc)) * geomMask;
+  if (sharpWeight < 0.01) return col;
+
+  vec2 texel = 1.0 / uLowRes;
+  vec2 uvL = clamp(snappedUv + vec2(-texel.x, 0.0), texel * 0.5, vec2(1.0) - texel * 0.5);
+  vec2 uvR = clamp(snappedUv + vec2( texel.x, 0.0), texel * 0.5, vec2(1.0) - texel * 0.5);
+  vec2 uvD = clamp(snappedUv + vec2(0.0, -texel.y), texel * 0.5, vec2(1.0) - texel * 0.5);
+  vec2 uvU = clamp(snappedUv + vec2(0.0,  texel.y), texel * 0.5, vec2(1.0) - texel * 0.5);
+
+  float wL = exp(-abs(readLinearDepth(uvL) - centerDepth) * 2.8);
+  float wR = exp(-abs(readLinearDepth(uvR) - centerDepth) * 2.8);
+  float wD = exp(-abs(readLinearDepth(uvD) - centerDepth) * 2.8);
+  float wU = exp(-abs(readLinearDepth(uvU) - centerDepth) * 2.8);
+
+  float wSum = wL + wR + wD + wU;
+  if (wSum < 0.001) return col;
+
+  vec3 avg = (
+    readSceneColor(uvL) * wL +
+    readSceneColor(uvR) * wR +
+    readSceneColor(uvD) * wD +
+    readSceneColor(uvU) * wU
+  ) / wSum;
+
+  vec3 detail = clamp(col - avg, vec3(-0.08), vec3(0.12));
+  return max(vec3(0.0), col + detail * (0.14 * sharpWeight));
+}
+
 vec3 sampleTiltShift(vec2 uv, float coc, float centerDepth, vec2 lowCoord) {
   vec2 texel = 1.0 / uLowRes;
 
-  // Razor-sharp focus band: snap to exact half-res texel center for crisp pixel craft
+  // Razor-sharp focus band: snap to exact reduced-res texel center for crisp pixel craft
   if (coc < 0.008) {
     vec2 snappedUv = (lowCoord + 0.5) * texel;
     return readSceneColor(snappedUv);
@@ -205,7 +309,7 @@ vec3 sampleTiltShift(vec2 uv, float coc, float centerDepth, vec2 lowCoord) {
 
     // Highlight-weighted circular bokeh: bright flames, embers & runes blossom into miniature lens orbs
     float lum = dot(sampleCol, vec3(0.2126, 0.7152, 0.0722));
-    float bokehBoost = 1.0 + smoothstep(0.52, 1.85, lum) * 1.45 * coc;
+    float bokehBoost = 1.0 + smoothstep(0.62, 1.95, lum) * 1.45 * coc;
 
     float w = focusLeakGuard * bokehBoost;
     accum += sampleCol * w;
@@ -219,8 +323,9 @@ vec3 sampleTiltShift(vec2 uv, float coc, float centerDepth, vec2 lowCoord) {
 
 void main() {
   vec2 lowCoord = floor(vUv * uLowRes);
-  float rawDepth = readRawDepth(vUv);
-  float centerDepth = readLinearDepth(vUv);
+  vec2 snappedUv = (lowCoord + 0.5) / uLowRes;
+  float rawDepth = readRawDepth(snappedUv);
+  float centerDepth = linearizeDepth(rawDepth);
 
   // Geometry mask: 1.0 on actual dungeon geometry (rawDepth < 0.9992), smoothly fading to 0.0 on outer void
   float geomMask = 1.0 - smoothstep(0.9984, 0.9992, rawDepth);
@@ -243,59 +348,71 @@ void main() {
     1.0
   );
 
-  // 1. Highlight-weighted depth-aware tilt-shift sample
+  // 1. Highlight-weighted depth-aware tilt-shift sample + focal band micro-sharpening
   vec3 col = sampleTiltShift(vUv, coc, centerDepth, lowCoord);
+  col = applyFocalSharpen(snappedUv, col, centerDepth, coc, geomMask);
 
-  // 2. Soft selective firelight & arcane bloom (silky 1/4-res Gaussian halo)
+  // 2. 12-sample rotated depth-based SSAO / crevice contact shadows (BEFORE bloom & tone mapping)
+  float ao = computeSSAO(snappedUv, centerDepth, geomMask, lowCoord);
+  float aoMix = mix(1.0, ao, 0.46 * geomMask * (1.0 - 0.38 * coc));
+  vec3 creviceTint = mix(vec3(0.80, 0.87, 1.0), vec3(1.0), aoMix);
+  col *= aoMix * creviceTint;
+
+  // 3. Soft selective firelight & arcane bloom (silky 1/4-res Gaussian halo)
   vec3 bloom = texture2D(tBloom, clamp(vUv, vec2(0.002), vec2(0.998))).rgb;
-  // Gently warm firelight hues while keeping cold blue magic runes & moonlight crisp
-  float fireWarmth = smoothstep(-0.08, 0.25, bloom.r - bloom.b);
-  vec3 bloomTint = mix(vec3(0.92, 0.99, 1.08), vec3(1.12, 0.95, 0.80), fireWarmth);
-  // Mask bloom softly on outer void so dark abyss stays rich and atmospheric
-  float bloomVoidAtten = mix(0.45, 1.0, geomMask);
+  // Enrich warm amber-copper firelight halos while keeping blue arcane runes & moonlight crisp
+  float fireWarmth = smoothstep(-0.06, 0.24, bloom.r - bloom.b);
+  vec3 bloomTint = mix(vec3(0.88, 0.98, 1.12), vec3(1.16, 0.92, 0.72), fireWarmth);
+  // Mask bloom softly on outer void so deep midnight abyss stays clean and atmospheric
+  float bloomVoidAtten = mix(0.42, 1.0, geomMask);
   col += bloom * bloomTint * (uBloomStrength * bloomVoidAtten);
 
-  // 3. Cold blue-grey shadow legibility lift ONLY on actual dungeon geometry (outer void stays deep #060912)
-  col = col * uExposure + vec3(0.0055, 0.0095, 0.0165) * geomMask;
+  // 4. Cold Prussian blue-grey shadow legibility lift ONLY on dungeon geometry (outer void stays #04070e)
+  vec3 shadowLift = vec3(0.0066, 0.0118, 0.0222) * geomMask * mix(0.62, 1.0, aoMix);
+  col = col * uExposure + shadowLift;
 
-  // 4. ACES filmic tone mapping
+  // 5. ACES filmic tone mapping
   col = acesFilm(col);
 
-  // 5. Subtle atmospheric color grade: cool desaturated slate shadows, rich warm amber torchlight
+  // 6. Cinema color grade: cold carved slate/Prussian shadows vs. rich warm amber-copper torchlight
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col *= mix(uShadowTint, uWarmTint, smoothstep(0.08, 0.58, lum));
+  col *= mix(uShadowTint, uWarmTint, smoothstep(0.08, 0.56, lum));
 
-  // Keep shadows gently desaturated so unlit stone reads as cold carved slate, never neon
-  float shadowDesat = (1.0 - smoothstep(0.04, 0.32, lum)) * 0.18 * geomMask;
+  // Keep unlit stone subtly desaturated so crevices read as cold slate (#1c2a3e-#2f4464), never neon
+  float shadowDesat = (1.0 - smoothstep(0.05, 0.34, lum)) * 0.14 * geomMask;
   col = mix(col, vec3(lum), shadowDesat);
 
-  // 6. Linear -> sRGB encoding
+  // Subtle sculptural S-curve contrast on dungeon geometry so lit bevels & shadows separate crisply
+  vec3 sCurve = col * col * (3.0 - 2.0 * col);
+  col = mix(col, sCurve, 0.15 * geomMask);
+
+  // 7. Linear -> sRGB encoding
   col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
 
-  // 7. Subtle ordered 4x4 Bayer dither on the reduced-resolution pixel coordinate
-  const float LEVELS = 32.0;
+  // 8. Subtle ordered 4x4 Bayer dither across 34 tonal levels on the reduced-res pixel grid
+  const float LEVELS = 34.0;
   float srgbLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   float bayer = bayer4(lowCoord) - 0.46875;
-  float ditherMask = smoothstep(0.05, 0.18, srgbLum) * (1.0 - 0.35 * coc);
-  vec3 dithered = clamp(col + vec3(bayer * (0.42 / LEVELS) * ditherMask), 0.0, 1.0);
+  float ditherMask = smoothstep(0.045, 0.17, srgbLum) * (1.0 - 0.35 * coc);
+  vec3 dithered = clamp(col + vec3(bayer * (0.38 / LEVELS) * ditherMask), 0.0, 1.0);
   vec3 quantized = floor(dithered * LEVELS + 0.5) / LEVELS;
-  col = mix(dithered, quantized, 0.42);
+  col = mix(dithered, quantized, 0.38);
 
-  // 8. Soft vignette & delicate time-varying film grain
+  // 9. Soft vignette & delicate time-varying film grain
   vec2 centered = (vUv - 0.5) * vec2(uScreenRes.x / max(1.0, uScreenRes.y) * 0.62, 1.0);
-  float vig = 1.0 - 0.38 * pow(clamp(length(centered) * 1.12, 0.0, 1.5), 1.85);
+  float vig = 1.0 - 0.36 * pow(clamp(length(centered) * 1.12, 0.0, 1.5), 1.85);
   col *= clamp(vig, 0.48, 1.0);
 
-  float grain = (hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0) - 0.5) * mix(0.007, 0.016, geomMask);
+  float grain = (hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0) - 0.5) * mix(0.006, 0.014, geomMask);
   col += vec3(grain);
 
-  // 9. Subtle damage edge pulse
+  // 10. Subtle damage edge pulse
   if (uDamageFlash > 0.001) {
     float edge = smoothstep(0.28, 0.85, length(vUv - 0.5) * 1.45);
     col = mix(col, vec3(0.58, 0.07, 0.06), edge * uDamageFlash * 0.58);
   }
 
-  // 10. Dark fade transition between dungeon levels
+  // 11. Dark fade transition between dungeon levels
   col *= (1.0 - clamp(uFade, 0.0, 1.0));
 
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -332,13 +449,13 @@ export function createPostProcessor(renderer, width, height) {
   const isWebGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
 
   function computeLowRes(w, h) {
-    const lowWidth = Math.max(320, Math.round(w * 0.55));
-    const lowHeight = Math.max(180, Math.round(h * 0.55));
+    const lowWidth = Math.max(360, Math.round(w * 0.62));
+    const lowHeight = Math.max(202, Math.round(h * 0.62));
     return {
       lowWidth,
       lowHeight,
-      bloomWidth: Math.max(96, Math.round(lowWidth * 0.35)),
-      bloomHeight: Math.max(54, Math.round(lowHeight * 0.35)),
+      bloomWidth: Math.max(112, Math.round(lowWidth * 0.35)),
+      bloomHeight: Math.max(63, Math.round(lowHeight * 0.35)),
     };
   }
 
@@ -519,8 +636,12 @@ export function createPostProcessor(renderer, width, height) {
     uniforms.uTime.value = time;
     uniforms.uFade.value = options.fade || 0.0;
     uniforms.uDamageFlash.value = options.damageFlash || 0.0;
+    const nearVal = typeof options.cameraNear === 'number' ? options.cameraNear : camera?.near;
+    const farVal = typeof options.cameraFar === 'number' ? options.cameraFar : camera?.far;
+    if (typeof nearVal === 'number') uniforms.uCameraNear.value = nearVal;
+    if (typeof farVal === 'number') uniforms.uCameraFar.value = farVal;
 
-    // 1. Render 3D scene to low-res HDR render target with depth buffer
+    // 1. Render 3D scene to reduced-res HDR render target with depth buffer
     renderer.setRenderTarget(renderTarget);
     renderer.clear(true, true, false);
     renderer.render(scene, camera);
@@ -541,7 +662,7 @@ export function createPostProcessor(renderer, width, height) {
     renderer.setRenderTarget(bloomRtA);
     renderer.render(blurScene, postCamera);
 
-    // 5. Final composite: highlight-weighted tilt-shift bokeh + bloom + ACES + Bayer dither
+    // 5. Final composite: tilt-shift bokeh + focal micro-sharpen + 12-tap SSAO + selective bloom + cinema grade + Bayer dither
     uniforms.tBloom.value = bloomRtA.texture;
     renderer.setRenderTarget(null);
     renderer.render(postScene, postCamera);

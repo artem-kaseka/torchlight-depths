@@ -22,6 +22,8 @@ import {
   createFloorCandles,
   createCellBars,
   createPuddle,
+  createWallSkullAlcove,
+  createEmberFissure,
   createRuneCircle,
   createMoonlightGrate,
   createSpikeTrap,
@@ -996,56 +998,122 @@ export function generateDungeon(levelIndex = 1) {
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
 
-  // Floor flagstones InstancedMesh (receiveShadow = true)
+  // Deterministic hash helper for organic tile variant & 90-degree rotation assignment
+  const hashTile = (gx, gz, salt = 0) => {
+    let h = Math.imul(gx + 37, 374761393) ^ Math.imul(gz + 91, 668265263) ^ Math.imul(depth + salt + 17, 2246822519);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return (h ^ (h >>> 16)) >>> 0;
+  };
+
+  // Multi-variant floor flagstones: 4 InstancedMesh batches with deterministic hash variant & 90° rotation
   if (floorTiles.length > 0) {
-    const floorGeo = new THREE.BoxGeometry(CELL_SIZE, 0.16, CELL_SIZE);
-    const floorInst = new THREE.InstancedMesh(floorGeo, materials.floorMat, floorTiles.length);
-    floorInst.receiveShadow = true;
-    floorInst.castShadow = false;
+    const floorMats =
+      Array.isArray(materials.floorVariantsMats) && materials.floorVariantsMats.length > 0
+        ? materials.floorVariantsMats
+        : [materials.floorMat];
+    const variantCount = floorMats.length;
+    const buckets = Array.from({ length: variantCount }, () => []);
 
     for (let i = 0; i < floorTiles.length; i++) {
-      const { gx, gz } = floorTiles[i];
-      const wpos = gridToWorld(gx, gz);
-      dummy.position.set(wpos.x, -0.08, wpos.z);
-      dummy.rotation.set(0, (Math.floor(rng() * 4) * Math.PI) / 2, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      floorInst.setMatrixAt(i, dummy.matrix);
-
-      // Subtle weathered tonal variation across flagstones (slightly darker near walls)
+      const ft = floorTiles[i];
+      const { gx, gz } = ft;
+      const h = hashTile(gx, gz, 11);
+      const u = (h & 0xffff) / 65536;
       const nearWall =
         (gz > 0 && grid[gz - 1][gx] === TILE.WALL) ||
-        (gx > 0 && grid[gz][gx - 1] === TILE.WALL);
-      const shade = (nearWall ? 0.86 : 0.96) + (rng() - 0.5) * 0.12;
-      tmpColor.setRGB(
-        shade * theme.floorTint[0],
-        shade * theme.floorTint[1],
-        shade * theme.floorTint[2]
-      );
-      floorInst.setColorAt(i, tmpColor);
+        (gx > 0 && grid[gz][gx - 1] === TILE.WALL) ||
+        (gz < height - 1 && grid[gz + 1][gx] === TILE.WALL) ||
+        (gx < width - 1 && grid[gz][gx + 1] === TILE.WALL);
+
+      let vIdx = 0;
+      if (variantCount >= 4) {
+        if (theme.id === 'vault') {
+          // Damp mossy sunken vault: high mossy variant weight, especially along walls
+          const mossCut = nearWall ? 0.44 : 0.34;
+          if (u < mossCut) vIdx = 2;
+          else if (u < mossCut + 0.28) vIdx = 0;
+          else if (u < mossCut + 0.48) vIdx = 1;
+          else vIdx = 3;
+        } else if (theme.id === 'ossuary') {
+          // Ashen ember ossuary: prominent fractured + faint glowing ember-crack variant 3
+          if (u < 0.31) vIdx = 0;
+          else if (u < 0.59) vIdx = 1;
+          else if (u < 0.71) vIdx = 2;
+          else vIdx = 3;
+        } else {
+          // Classic cold slate crypt: balanced dressed, cracked, mossy (wall-biased), carved/soot
+          const mossBias = nearWall ? 0.25 : 0.16;
+          if (u < 0.40) vIdx = 0;
+          else if (u < 0.64) vIdx = 1;
+          else if (u < 0.64 + mossBias) vIdx = 2;
+          else vIdx = 3;
+        }
+      } else {
+        vIdx = h % variantCount;
+      }
+
+      buckets[vIdx].push({
+        gx,
+        gz,
+        rotSteps: (h >>> 16) & 3,
+        shadeNoise: ((h >>> 20) & 0xff) / 255 - 0.5,
+      });
     }
-    floorInst.instanceMatrix.needsUpdate = true;
-    if (floorInst.instanceColor) floorInst.instanceColor.needsUpdate = true;
-    group.add(floorInst);
+
+    const floorGeo = new THREE.BoxGeometry(CELL_SIZE, 0.16, CELL_SIZE);
+    for (let v = 0; v < variantCount; v++) {
+      const list = buckets[v];
+      if (list.length === 0) continue;
+
+      const floorInst = new THREE.InstancedMesh(floorGeo, floorMats[v], list.length);
+      floorInst.receiveShadow = true;
+      floorInst.castShadow = false;
+
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const wpos = gridToWorld(item.gx, item.gz);
+        dummy.position.set(wpos.x, -0.08, wpos.z);
+        dummy.rotation.set(0, item.rotSteps * (Math.PI * 0.5), 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        floorInst.setMatrixAt(i, dummy.matrix);
+
+        // Subtle weathered tonal variation across flagstones (slightly darker near back walls)
+        const nearBackWall =
+          (item.gz > 0 && grid[item.gz - 1][item.gx] === TILE.WALL) ||
+          (item.gx > 0 && grid[item.gz][item.gx - 1] === TILE.WALL);
+        const shade = (nearBackWall ? 0.86 : 0.96) + item.shadeNoise * 0.12;
+        tmpColor.setRGB(
+          shade * theme.floorTint[0],
+          shade * theme.floorTint[1],
+          shade * theme.floorTint[2]
+        );
+        floorInst.setColorAt(i, tmpColor);
+      }
+
+      floorInst.instanceMatrix.needsUpdate = true;
+      if (floorInst.instanceColor) floorInst.instanceColor.needsUpdate = true;
+      group.add(floorInst);
+    }
   }
 
-  // Full-height North/West back walls (~2.7 tall + dark bevelled cap + stone base plinth)
+  // Full-height North/West back walls (~2.7 tall + dark bevelled cap + stepped baseboards + top cornices + buttress pilasters)
   const FULL_WALL_H = 2.7;
+  const fullWallKeySet = new Set(fullWallTiles.map((w) => keyStr(w.gx, w.gz)));
+
   if (fullWallTiles.length > 0) {
     const wallGeo = new THREE.BoxGeometry(CELL_SIZE, FULL_WALL_H, CELL_SIZE);
     const wallInst = new THREE.InstancedMesh(wallGeo, materials.wallMat, fullWallTiles.length);
     wallInst.castShadow = true;
     wallInst.receiveShadow = true;
 
-    const capGeo = new THREE.BoxGeometry(CELL_SIZE + 0.04, 0.12, CELL_SIZE + 0.04);
+    const capGeo = new THREE.BoxGeometry(CELL_SIZE + 0.05, 0.12, CELL_SIZE + 0.05);
     const capInst = new THREE.InstancedMesh(capGeo, materials.wallCapMat, fullWallTiles.length);
     capInst.castShadow = true;
     capInst.receiveShadow = true;
 
-    const plinthGeo = new THREE.BoxGeometry(CELL_SIZE + 0.08, 0.22, CELL_SIZE + 0.08);
-    const plinthInst = new THREE.InstancedMesh(plinthGeo, materials.trimMat, fullWallTiles.length);
-    plinthInst.receiveShadow = true;
-
+    // Collect interior-facing wall faces for stepped baseboard plinths & chiseled top cornice moldings
+    const trimFaces = [];
     for (let i = 0; i < fullWallTiles.length; i++) {
       const { gx, gz } = fullWallTiles[i];
       const wpos = gridToWorld(gx, gz);
@@ -1068,37 +1136,230 @@ export function generateDungeon(levelIndex = 1) {
       dummy.updateMatrix();
       capInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(wpos.x, 0.11, wpos.z);
-      dummy.updateMatrix();
-      plinthInst.setMatrixAt(i, dummy.matrix);
+      // South face (+Z) facing an interior floor tile
+      if (gz + 1 < height && isInteriorTile(grid[gz + 1][gx])) {
+        trimFaces.push({ x: wpos.x, z: wpos.z + CELL_SIZE * 0.5, rotY: 0 });
+      }
+      // East face (+X) facing an interior floor tile
+      if (gx + 1 < width && isInteriorTile(grid[gz][gx + 1])) {
+        trimFaces.push({ x: wpos.x + CELL_SIZE * 0.5, z: wpos.z, rotY: Math.PI * 0.5 });
+      }
     }
 
     wallInst.instanceMatrix.needsUpdate = true;
     if (wallInst.instanceColor) wallInst.instanceColor.needsUpdate = true;
     capInst.instanceMatrix.needsUpdate = true;
-    plinthInst.instanceMatrix.needsUpdate = true;
 
     group.add(wallInst);
     group.add(capInst);
-    group.add(plinthInst);
+
+    // Instanced 2-tier stepped stone baseboard plinths + 2-tier chiseled top cornice moldings along interior faces
+    if (trimFaces.length > 0) {
+      const baseLowerGeo = new THREE.BoxGeometry(CELL_SIZE + 0.04, 0.16, 0.14);
+      const baseUpperGeo = new THREE.BoxGeometry(CELL_SIZE + 0.02, 0.12, 0.09);
+      const corniceUpperGeo = new THREE.BoxGeometry(CELL_SIZE + 0.06, 0.13, 0.15);
+      const corniceLowerGeo = new THREE.BoxGeometry(CELL_SIZE + 0.04, 0.09, 0.09);
+
+      const baseLowerInst = new THREE.InstancedMesh(baseLowerGeo, materials.trimMat, trimFaces.length);
+      const baseUpperInst = new THREE.InstancedMesh(baseUpperGeo, materials.trimMat, trimFaces.length);
+      const corniceUpperInst = new THREE.InstancedMesh(corniceUpperGeo, materials.trimMat, trimFaces.length);
+      const corniceLowerInst = new THREE.InstancedMesh(corniceLowerGeo, materials.trimMat, trimFaces.length);
+
+      baseLowerInst.receiveShadow = true;
+      baseUpperInst.receiveShadow = true;
+      corniceUpperInst.castShadow = true;
+      corniceUpperInst.receiveShadow = true;
+      corniceLowerInst.receiveShadow = true;
+
+      for (let i = 0; i < trimFaces.length; i++) {
+        const tf = trimFaces[i];
+        const nx = tf.rotY === 0 ? 0 : 1;
+        const nz = tf.rotY === 0 ? 1 : 0;
+
+        // Lower stepped baseboard resting flush on flagstones
+        dummy.position.set(tf.x + nx * 0.055, 0.08, tf.z + nz * 0.055);
+        dummy.rotation.set(0, tf.rotY, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        baseLowerInst.setMatrixAt(i, dummy.matrix);
+
+        // Upper recessed chamfer step of baseboard
+        dummy.position.set(tf.x + nx * 0.035, 0.22, tf.z + nz * 0.035);
+        dummy.updateMatrix();
+        baseUpperInst.setMatrixAt(i, dummy.matrix);
+
+        // Chiseled upper top cornice crown below wall cap
+        dummy.position.set(tf.x + nx * 0.06, FULL_WALL_H - 0.065, tf.z + nz * 0.06);
+        dummy.updateMatrix();
+        corniceUpperInst.setMatrixAt(i, dummy.matrix);
+
+        // Lower dentil/corbel lip beneath top cornice
+        dummy.position.set(tf.x + nx * 0.035, FULL_WALL_H - 0.175, tf.z + nz * 0.035);
+        dummy.updateMatrix();
+        corniceLowerInst.setMatrixAt(i, dummy.matrix);
+      }
+
+      baseLowerInst.instanceMatrix.needsUpdate = true;
+      baseUpperInst.instanceMatrix.needsUpdate = true;
+      corniceUpperInst.instanceMatrix.needsUpdate = true;
+      corniceLowerInst.instanceMatrix.needsUpdate = true;
+
+      group.add(baseLowerInst);
+      group.add(baseUpperInst);
+      group.add(corniceUpperInst);
+      group.add(corniceLowerInst);
+    }
+
+    // Protruding gothic stone buttress pilasters spaced periodically at wall-tile joints along longer full-height wall runs
+    // Placed strictly on masonry joints between two interior-facing full walls so torches/banners/alcoves stay framed cleanly!
+    const pilasterSpots = [];
+
+    // Scan horizontal North wall runs (facing south into gz + 1)
+    for (let gz = 0; gz < height - 1; gz++) {
+      let gx = 0;
+      while (gx < width) {
+        const valid =
+          fullWallKeySet.has(keyStr(gx, gz)) &&
+          isInteriorTile(grid[gz + 1][gx]) &&
+          grid[gz + 1][gx] !== TILE.DOOR &&
+          grid[gz + 1][gx] !== TILE.LOCKED_DOOR;
+        if (!valid) {
+          gx++;
+          continue;
+        }
+        const runStart = gx;
+        while (
+          gx < width &&
+          fullWallKeySet.has(keyStr(gx, gz)) &&
+          isInteriorTile(grid[gz + 1][gx]) &&
+          grid[gz + 1][gx] !== TILE.DOOR &&
+          grid[gz + 1][gx] !== TILE.LOCKED_DOOR
+        ) {
+          gx++;
+        }
+        const runLen = gx - runStart;
+        if (runLen >= 3) {
+          // Place pilasters at spaced interior masonry joints (every 2 tiles along long runs)
+          for (let offset = 1; offset < runLen; offset += 2) {
+            const seamGx = runStart + offset;
+            pilasterSpots.push({
+              x: seamGx * CELL_SIZE,
+              z: (gz + 1) * CELL_SIZE,
+              rotY: 0,
+            });
+          }
+        }
+      }
+    }
+
+    // Scan vertical West wall runs (facing east into gx + 1)
+    for (let gx = 0; gx < width - 1; gx++) {
+      let gz = 0;
+      while (gz < height) {
+        const valid =
+          fullWallKeySet.has(keyStr(gx, gz)) &&
+          isInteriorTile(grid[gz][gx + 1]) &&
+          grid[gz][gx + 1] !== TILE.DOOR &&
+          grid[gz][gx + 1] !== TILE.LOCKED_DOOR;
+        if (!valid) {
+          gz++;
+          continue;
+        }
+        const runStart = gz;
+        while (
+          gz < height &&
+          fullWallKeySet.has(keyStr(gx, gz)) &&
+          isInteriorTile(grid[gz][gx + 1]) &&
+          grid[gz][gx + 1] !== TILE.DOOR &&
+          grid[gz][gx + 1] !== TILE.LOCKED_DOOR
+        ) {
+          gz++;
+        }
+        const runLen = gz - runStart;
+        if (runLen >= 3) {
+          for (let offset = 1; offset < runLen; offset += 2) {
+            const seamGz = runStart + offset;
+            pilasterSpots.push({
+              x: (gx + 1) * CELL_SIZE,
+              z: seamGz * CELL_SIZE,
+              rotY: Math.PI * 0.5,
+            });
+          }
+        }
+      }
+    }
+
+    if (pilasterSpots.length > 0) {
+      const shaftGeo = new THREE.BoxGeometry(0.28, FULL_WALL_H - 0.18, 0.16);
+      const pBaseGeo = new THREE.BoxGeometry(0.38, 0.34, 0.22);
+      const pCapGeo = new THREE.BoxGeometry(0.40, 0.22, 0.24);
+
+      const pilasterShaftInst = new THREE.InstancedMesh(shaftGeo, materials.trimMat, pilasterSpots.length);
+      const pilasterBaseInst = new THREE.InstancedMesh(pBaseGeo, materials.wallCapMat, pilasterSpots.length);
+      const pilasterCapInst = new THREE.InstancedMesh(pCapGeo, materials.wallCapMat, pilasterSpots.length);
+
+      pilasterShaftInst.castShadow = true;
+      pilasterShaftInst.receiveShadow = true;
+      pilasterBaseInst.castShadow = true;
+      pilasterBaseInst.receiveShadow = true;
+      pilasterCapInst.castShadow = true;
+      pilasterCapInst.receiveShadow = true;
+
+      for (let i = 0; i < pilasterSpots.length; i++) {
+        const ps = pilasterSpots[i];
+        const nx = ps.rotY === 0 ? 0 : 1;
+        const nz = ps.rotY === 0 ? 1 : 0;
+
+        dummy.rotation.set(0, ps.rotY, 0);
+        dummy.scale.set(1, 1, 1);
+
+        dummy.position.set(ps.x + nx * 0.065, (FULL_WALL_H - 0.18) * 0.5 + 0.12, ps.z + nz * 0.065);
+        dummy.updateMatrix();
+        pilasterShaftInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(ps.x + nx * 0.09, 0.17, ps.z + nz * 0.09);
+        dummy.updateMatrix();
+        pilasterBaseInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(ps.x + nx * 0.095, FULL_WALL_H - 0.09, ps.z + nz * 0.095);
+        dummy.updateMatrix();
+        pilasterCapInst.setMatrixAt(i, dummy.matrix);
+      }
+
+      pilasterShaftInst.instanceMatrix.needsUpdate = true;
+      pilasterBaseInst.instanceMatrix.needsUpdate = true;
+      pilasterCapInst.instanceMatrix.needsUpdate = true;
+
+      group.add(pilasterShaftInst);
+      group.add(pilasterBaseInst);
+      group.add(pilasterCapInst);
+    }
   }
 
-  // Cut-away South/East front walls (~0.52 units tall with dark bevelled stone top cap)
-  const CUT_WALL_H = 0.46;
+  // Cut-away South/East front walls (~0.52 units tall with dark slate beveled lip & quiet charcoal-slate cross-section cap)
+  const CUT_WALL_H = 0.44;
   if (cutawayWallTiles.length > 0) {
     const cutGeo = new THREE.BoxGeometry(CELL_SIZE, CUT_WALL_H, CELL_SIZE);
     const cutInst = new THREE.InstancedMesh(cutGeo, materials.wallMat, cutawayWallTiles.length);
     cutInst.castShadow = true;
     cutInst.receiveShadow = true;
 
-    const cutCapGeo = new THREE.BoxGeometry(CELL_SIZE + 0.04, 0.08, CELL_SIZE + 0.04);
-    const cutCapInst = new THREE.InstancedMesh(cutCapGeo, materials.wallCapMat, cutawayWallTiles.length);
+    // Quiet dark chiseled-slate beveled lip framing the cut-away diorama rim
+    const cutLipGeo = new THREE.BoxGeometry(CELL_SIZE + 0.07, 0.042, CELL_SIZE + 0.07);
+    const cutLipInst = new THREE.InstancedMesh(cutLipGeo, materials.wallCapMat, cutawayWallTiles.length);
+    cutLipInst.castShadow = true;
+    cutLipInst.receiveShadow = true;
+
+    // Dressed charcoal-slate curb + quiet dark carved-slate rubble cross-section top cap
+    const cutCapGeo = new THREE.BoxGeometry(CELL_SIZE + 0.02, 0.056, CELL_SIZE + 0.02);
+    const cutCapInst = new THREE.InstancedMesh(cutCapGeo, materials.cutCapMat, cutawayWallTiles.length);
     cutCapInst.castShadow = true;
     cutCapInst.receiveShadow = true;
 
     for (let i = 0; i < cutawayWallTiles.length; i++) {
       const { gx, gz } = cutawayWallTiles[i];
       const wpos = gridToWorld(gx, gz);
+      const hCut = hashTile(gx, gz, 43);
 
       dummy.position.set(wpos.x, CUT_WALL_H * 0.5, wpos.z);
       dummy.rotation.set(0, 0, 0);
@@ -1106,7 +1367,7 @@ export function generateDungeon(levelIndex = 1) {
       dummy.updateMatrix();
       cutInst.setMatrixAt(i, dummy.matrix);
 
-      const shade = 0.85 + (rng() - 0.5) * 0.1;
+      const shade = 0.78 + (rng() - 0.5) * 0.08;
       tmpColor.setRGB(
         shade * theme.wallTint[0],
         shade * theme.wallTint[1],
@@ -1114,17 +1375,35 @@ export function generateDungeon(levelIndex = 1) {
       );
       cutInst.setColorAt(i, tmpColor);
 
-      // Cap top sits cleanly at y = 0.52
-      dummy.position.set(wpos.x, CUT_WALL_H + 0.02, wpos.z);
+      // Dark slate stepped lip sits at y = 0.452
+      dummy.position.set(wpos.x, CUT_WALL_H + 0.012, wpos.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      cutLipInst.setMatrixAt(i, dummy.matrix);
+
+      // Quiet dark carved-slate cross-section cap sits cleanly at y = 0.524 with deterministic 90° rotation
+      dummy.position.set(wpos.x, CUT_WALL_H + 0.056, wpos.z);
+      dummy.rotation.set(0, ((hCut >>> 4) & 3) * (Math.PI * 0.5), 0);
       dummy.updateMatrix();
       cutCapInst.setMatrixAt(i, dummy.matrix);
+
+      const capShade = 0.94 + (((hCut >>> 8) & 0xff) / 255 - 0.5) * 0.08;
+      tmpColor.setRGB(
+        capShade * theme.wallTint[0],
+        capShade * theme.wallTint[1],
+        capShade * theme.wallTint[2]
+      );
+      cutCapInst.setColorAt(i, tmpColor);
     }
 
     cutInst.instanceMatrix.needsUpdate = true;
     if (cutInst.instanceColor) cutInst.instanceColor.needsUpdate = true;
+    cutLipInst.instanceMatrix.needsUpdate = true;
     cutCapInst.instanceMatrix.needsUpdate = true;
+    if (cutCapInst.instanceColor) cutCapInst.instanceColor.needsUpdate = true;
 
     group.add(cutInst);
+    group.add(cutLipInst);
     group.add(cutCapInst);
   }
 
@@ -1519,10 +1798,11 @@ export function generateDungeon(levelIndex = 1) {
   const torchFlames = [];
   const animatedBanners = [];
   const animatedChains = [];
+  const animatedAlcoves = [];
   const fullWallSet = new Set(fullWallTiles.map((w) => keyStr(w.gx, w.gz)));
   const wallDecorUsed = new Set();
 
-  // Mount wall torches, tattered banners & hanging iron chains on visible interior faces
+  // Mount wall torches, tattered banners, hanging iron chains & recessed skull alcoves on visible interior faces
   const tryMountWallFeature = (wallGx, wallGz, direction, kind) => {
     const k = `${wallGx},${wallGz},${direction}`;
     if (wallDecorUsed.has(k)) return false;
@@ -1549,7 +1829,7 @@ export function generateDungeon(levelIndex = 1) {
         baseIntensity: built.baseIntensity,
         flameMesh: built.flameMesh,
         glowSprite: built.glowSprite,
-        baseGlowScale: 1.45,
+        baseGlowScale: 1.48,
         baseGlowOpacity: 0.30,
         phase: rng() * Math.PI * 2,
       });
@@ -1569,6 +1849,15 @@ export function generateDungeon(levelIndex = 1) {
       for (const cp of built.chainPivots) {
         animatedChains.push(cp);
       }
+    } else if (kind === 'alcove') {
+      const built = createWallSkullAlcove(materials, direction, rng);
+      built.group.position.set(mountX, 0, mountZ);
+      group.add(built.group);
+      animatedAlcoves.push({
+        flame: built.flame,
+        glowSprite: built.glowSprite,
+        phase: built.phase,
+      });
     }
 
     wallDecorUsed.add(k);
@@ -1608,15 +1897,18 @@ export function generateDungeon(levelIndex = 1) {
       if (tryMountWallFeature(westWallGx, gz, 'east', 'torch')) torchesInRoom++;
     }
 
-    // Tattered banners & hanging iron chains on remaining full-height North/West walls
+    // Tattered banners, hanging iron chains & occasional recessed skull alcoves on remaining North/West walls
+    const alcoveChance = theme.id === 'ossuary' ? 0.34 : 0.22;
     if (northCols.length >= 3) {
       for (const gx of [northCols[0], northCols[northCols.length - 1]]) {
         const roll = rng();
         if (room.type === 'cell' && roll < 0.85) {
           tryMountWallFeature(gx, northWallGz, 'south', 'chains');
-        } else if (roll < 0.52) {
+        } else if (roll < alcoveChance && animatedAlcoves.length < 5) {
+          tryMountWallFeature(gx, northWallGz, 'south', 'alcove');
+        } else if (roll < alcoveChance + 0.38) {
           tryMountWallFeature(gx, northWallGz, 'south', 'banner');
-        } else if (roll < 0.82) {
+        } else if (roll < alcoveChance + 0.68) {
           tryMountWallFeature(gx, northWallGz, 'south', 'chains');
         }
       }
@@ -1624,12 +1916,30 @@ export function generateDungeon(levelIndex = 1) {
     if (westRows.length >= 3) {
       const gz = westRows[0];
       const roll = rng();
-      if ((room.type === 'cell' || room.type === 'boss') && roll < 0.8) {
+      if ((room.type === 'cell' || room.type === 'boss') && roll < 0.72) {
         tryMountWallFeature(westWallGx, gz, 'east', 'chains');
-      } else if (roll < 0.48) {
+      } else if (roll < alcoveChance && animatedAlcoves.length < 5) {
+        tryMountWallFeature(westWallGx, gz, 'east', 'alcove');
+      } else if (roll < alcoveChance + 0.36) {
         tryMountWallFeature(westWallGx, gz, 'east', 'banner');
-      } else if (roll < 0.76) {
+      } else if (roll < alcoveChance + 0.64) {
         tryMountWallFeature(westWallGx, gz, 'east', 'chains');
+      }
+    }
+
+    // Ensure at least 1 skull alcove on an unused full-height wall in ossuary/key/boss/normal rooms if available
+    if (animatedAlcoves.length < 5 && (theme.id === 'ossuary' || rng() < 0.45)) {
+      let alcovePlaced = false;
+      for (const gx of northCols) {
+        if (tryMountWallFeature(gx, northWallGz, 'south', 'alcove')) {
+          alcovePlaced = true;
+          break;
+        }
+      }
+      if (!alcovePlaced) {
+        for (const gz of westRows) {
+          if (tryMountWallFeature(westWallGx, gz, 'east', 'alcove')) break;
+        }
       }
     }
 
@@ -1764,8 +2074,10 @@ export function generateDungeon(levelIndex = 1) {
   }
 
   const animatedPuddles = [];
+  const animatedEmbers = [];
   const registerPuddle = (puddle, wx, wz, roomType = 'corridor') => {
     const glintMesh = puddle.userData && puddle.userData.glintMesh ? puddle.userData.glintMesh : null;
+    const glintCoreMesh = puddle.userData && puddle.userData.glintCoreMesh ? puddle.userData.glintCoreMesh : null;
     let nearestTorchIdx = -1;
     let nearestTorchDist = Infinity;
     for (let i = 0; i < torchFlames.length; i++) {
@@ -1776,17 +2088,27 @@ export function generateDungeon(levelIndex = 1) {
       }
     }
     const isCoolRoom = roomType === 'moonlight' || roomType === 'rune';
+    const glintHex =
+      isCoolRoom && nearestTorchDist > 5.5
+        ? roomType === 'rune'
+          ? 0x54c2ff
+          : 0x8cc8ff
+        : theme.id === 'ossuary'
+          ? 0xff8626
+          : 0xffa64a;
     if (glintMesh) {
-      if (isCoolRoom && nearestTorchDist > 5.5) {
-        glintMesh.material.color.setHex(roomType === 'rune' ? 0x4eb8ff : 0x82beff);
-      } else {
-        glintMesh.material.color.setHex(theme.id === 'ossuary' ? 0xff7e22 : 0xff983c);
-      }
+      glintMesh.material.color.setHex(glintHex);
+    }
+    if (glintCoreMesh) {
+      glintCoreMesh.material.color.setHex(
+        isCoolRoom && nearestTorchDist > 5.5 ? 0xd0ecff : 0xffd27a
+      );
     }
     animatedPuddles.push({
       x: wx,
       z: wz,
       glintMesh,
+      glintCoreMesh,
       nearestTorchIdx,
       nearestTorchDist,
       isCoolRoom,
@@ -1885,6 +2207,31 @@ export function generateDungeon(levelIndex = 1) {
       puddle.position.set(wx, 0.018, wz);
       group.add(puddle);
       registerPuddle(puddle, wx, wz, room.type);
+    }
+
+    // Subtle cracked glowing floor ember grates/fissures in Depth 3+ Ossuary rooms (walkable, zero collider)
+    if (depth >= 3 && theme.id === 'ossuary' && room.type !== 'rune' && room.type !== 'moonlight') {
+      const fissureCount = room.type === 'boss' ? 2 : 1;
+      for (let f = 0; f < fissureCount; f++) {
+        for (let tries = 0; tries < 8; tries++) {
+          const fgx = room.gx + Math.floor(rng() * room.gw);
+          const fgz = room.gz + Math.floor(rng() * room.gh);
+          if (grid[fgz][fgx] !== TILE.FLOOR || !walkable[fgz][fgx]) continue;
+          if (fgx === stairsGx && fgz === stairsGz) continue;
+          if (fgx === keyRoom.cx && fgz === keyRoom.cz) continue;
+          if (fgx === spawnGx && fgz === spawnGz) continue;
+          const fw = gridToWorld(fgx, fgz);
+          const built = createEmberFissure(materials, rng);
+          built.group.position.set(fw.x + (rng() - 0.5) * 0.25, 0, fw.z + (rng() - 0.5) * 0.25);
+          group.add(built.group);
+          animatedEmbers.push({
+            fissureMat: built.fissureMat,
+            glowMesh: built.glowMesh,
+            phase: built.phase,
+          });
+          break;
+        }
+      }
     }
   }
 
@@ -2486,36 +2833,68 @@ export function generateDungeon(levelIndex = 1) {
         cd.glowSprite.scale.set(cs, cs, 1);
       }
     }
+    for (const al of animatedAlcoves) {
+      const af = 1.0 + 0.18 * Math.sin(t * 11.4 + al.phase) + 0.08 * Math.cos(t * 20.1 + al.phase);
+      if (al.flame) {
+        al.flame.scale.set(0.92 + (af - 1.0) * 0.28, af, 0.92 + (af - 1.0) * 0.28);
+      }
+      if (al.glowSprite) {
+        al.glowSprite.material.opacity = clamp(0.22 * af, 0.14, 0.30);
+        const as = 0.58 * (0.94 + (af - 1.0) * 0.32);
+        al.glowSprite.scale.set(as, as, 1);
+      }
+    }
+    for (const em of animatedEmbers) {
+      const ep = 0.5 + 0.5 * Math.sin(t * 2.1 + em.phase) * Math.cos(t * 0.85 + em.phase * 1.4);
+      if (em.fissureMat) {
+        em.fissureMat.emissiveIntensity = 1.25 + ep * 0.72;
+      }
+      if (em.glowMesh) {
+        em.glowMesh.material.opacity = 0.16 + ep * 0.14;
+      }
+    }
 
-    // Scroll subtle water ripple bump texture & shimmer warm/cool firelight glints on wet puddles
+    // Scroll subtle water ripple normal/bump textures & shimmer stronger warm/cool firelight glints on wet puddles
+    const ripOffX = (t * 0.042) % 1.0;
+    const ripOffY = (t * 0.028 + Math.sin(t * 0.55) * 0.018) % 1.0;
     if (textures.puddleRippleBump) {
-      textures.puddleRippleBump.offset.set(
-        (t * 0.042) % 1.0,
-        (t * 0.028 + Math.sin(t * 0.55) * 0.018) % 1.0
-      );
+      textures.puddleRippleBump.offset.set(ripOffX, ripOffY);
+    }
+    if (textures.puddleRippleNormal) {
+      textures.puddleRippleNormal.offset.set(ripOffX, ripOffY);
     }
     for (const ap of animatedPuddles) {
       if (!ap.glintMesh) continue;
       let staticGlint = 0;
       if (ap.isCoolRoom && ap.nearestTorchDist > 5.5) {
-        staticGlint = 0.14 + 0.04 * Math.sin(t * 1.6 + ap.phase);
-      } else if (ap.nearestTorchIdx >= 0 && ap.nearestTorchDist < 7.8) {
+        staticGlint = 0.18 + 0.05 * Math.sin(t * 1.6 + ap.phase);
+      } else if (ap.nearestTorchIdx >= 0 && ap.nearestTorchDist < 8.4) {
         const tf = torchFlames[ap.nearestTorchIdx];
-        const prox = 1.0 - smoothstep(1.5, 7.8, ap.nearestTorchDist);
-        const tfFlicker = 0.84 + 0.16 * Math.sin(t * 8.2 + tf.phase) + 0.08 * Math.cos(t * 15.6 + ap.phase);
-        staticGlint = prox * 0.24 * tfFlicker;
+        const prox = 1.0 - smoothstep(1.4, 8.4, ap.nearestTorchDist);
+        const tfFlicker = 0.82 + 0.18 * Math.sin(t * 8.4 + tf.phase) + 0.10 * Math.cos(t * 16.2 + ap.phase);
+        staticGlint = prox * 0.34 * tfFlicker;
       }
 
-      // Hero's moving torch also casts a soft warm flickering glint when passing near any puddle
+      // Hero's moving torch also casts a vivid warm flickering specular glint when passing near any puddle
       const distPlayer = Math.hypot(ap.x - px, ap.z - pz);
-      const playerProx = 1.0 - smoothstep(1.2, 6.2, distPlayer);
-      const playerGlint = playerProx * 0.22 * (0.88 + 0.12 * Math.sin(t * 10.4 + ap.phase));
+      const playerProx = 1.0 - smoothstep(1.1, 6.8, distPlayer);
+      const playerGlint = playerProx * 0.30 * (0.85 + 0.15 * Math.sin(t * 10.6 + ap.phase));
 
-      const totalGlint = clamp(Math.max(staticGlint, playerGlint) + Math.min(staticGlint, playerGlint) * 0.35, 0, 0.32);
+      const totalGlint = clamp(Math.max(staticGlint, playerGlint) + Math.min(staticGlint, playerGlint) * 0.38, 0, 0.44);
       ap.glintMesh.material.opacity = totalGlint;
       if (totalGlint > 0.005) {
-        const shimmer = 0.96 + 0.05 * Math.sin(t * 4.3 + ap.phase);
+        const shimmer = 0.95 + 0.06 * Math.sin(t * 4.5 + ap.phase);
         ap.glintMesh.scale.set(shimmer, shimmer, 1);
+      }
+      if (ap.glintCoreMesh) {
+        const rippleSparkle = 0.72 + 0.28 * Math.sin(t * 9.8 + ap.phase * 1.7) * Math.cos(t * 5.3 + ap.phase);
+        ap.glintCoreMesh.material.opacity = clamp(totalGlint * 0.85 * rippleSparkle, 0, 0.38);
+        if (totalGlint > 0.005) {
+          const coreScale = 0.90 + 0.12 * Math.sin(t * 6.4 + ap.phase);
+          ap.glintCoreMesh.scale.set(coreScale, coreScale, 1);
+          ap.glintCoreMesh.position.x = Math.sin(t * 1.9 + ap.phase) * 0.04;
+          ap.glintCoreMesh.position.z = Math.cos(t * 2.3 + ap.phase) * 0.04;
+        }
       }
     }
 

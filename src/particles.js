@@ -2,24 +2,29 @@ const THREE = globalThis.THREE;
 
 // ============================================================================
 // TORCHLIGHT DEPTHS — Pooled InstancedMesh Particle & VFX System
-// Warm drifting torch embers & motion ribbon, rising smoke wisps, footstep stone
-// dust puffs, slime landing splash droplets, 3-hit combo sword sparks, boss
-// ground-slam shockwave, lingering-then-fading battle aftermath (~4.5s bones &
-// slime splatters), chest gold sparkles, emerald-gold heal rings & key shimmer.
+// Warm drifting torch embers & motion ribbon, rising smoke wisps, low-lying
+// atmospheric dungeon floor mist wisps, footstep stone dust puffs, slime
+// landing splash droplets, 3-hit combo sword sparks, boss ground-slam
+// shockwave, lingering-then-fading battle aftermath (~4.5s bones & darkened
+// mossy slime splatters), chest gold sparkles, heal rings & key shimmer.
 // ============================================================================
 
 const MAX_GLOW = 960;
 const MAX_SOLID = 440;
+const MAX_MIST = 48;
+const MAX_RINGS = 12;
+const MAX_SCORCH = 10;
 
 const EMBER_COLORS = [0xff7a20, 0xff9a30, 0xffbe4d, 0xffe07a];
 const DUST_COLORS = [0xd8a862, 0xebc27c, 0xc49456, 0x8ea0b8];
 const STONE_DUST_COLORS = [0x6a645d, 0x56524c, 0x7a7368, 0x4b4844];
 const SMOKE_COLORS = [0x2a2426, 0x342c2a, 0x221e22];
 const SLIME_COLORS = [0x0c2015, 0x122c1d, 0x1a381b, 0x26461c];
-const BONE_COLORS = [0xc2b69c, 0xa89b82, 0xd4c8ae, 0x8c806a];
+const BONE_COLORS = [0xb2a58c, 0x998c74, 0xc2b69c, 0x7e725e];
 const GOLD_COLORS = [0xffcf48, 0xffe680, 0xf2a92c, 0xfff4bd];
 const HEAL_EMERALD_COLORS = [0x58ee94, 0x35c976, 0x9cf8be, 0xffe07a, 0xffc652];
 const KEY_COLORS = [0xffd86b, 0x7ad7ff, 0xfff2b8, 0x5ab8f5];
+const MIST_COLORS = [0x4a6282, 0x3e5472, 0x546e90, 0x425a78];
 
 function pick(arr) {
   return arr[(Math.random() * arr.length) | 0];
@@ -44,6 +49,213 @@ function getPosXYZ(item, out) {
     return true;
   }
   return false;
+}
+
+/**
+ * Procedural soft radial cloud wisp CanvasTexture for low-lying dungeon floor mist.
+ * Layered off-center radial lobes produce organic damp haze with zero quad-edge seams.
+ */
+function createMistTexture() {
+  if (typeof document === 'undefined') return null;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+
+  const puffs = [
+    { x: 0.50, y: 0.50, r: 0.44, a: 0.62 },
+    { x: 0.37, y: 0.46, r: 0.32, a: 0.40 },
+    { x: 0.64, y: 0.54, r: 0.30, a: 0.38 },
+    { x: 0.52, y: 0.36, r: 0.28, a: 0.32 },
+    { x: 0.44, y: 0.63, r: 0.27, a: 0.30 },
+  ];
+
+  for (let i = 0; i < puffs.length; i++) {
+    const pf = puffs[i];
+    const cx = pf.x * size;
+    const cy = pf.y * size;
+    const rad = pf.r * size;
+    const grad = ctx.createRadialGradient(cx, cy, rad * 0.06, cx, cy, rad);
+    grad.addColorStop(0.0, `rgba(255, 255, 255, ${pf.a})`);
+    grad.addColorStop(0.42, `rgba(255, 255, 255, ${(pf.a * 0.48).toFixed(3)})`);
+    grad.addColorStop(0.76, `rgba(255, 255, 255, ${(pf.a * 0.12).toFixed(3)})`);
+    grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Procedural radial charred soot crater + glowing inner ember fissure CanvasTextures
+ * for lingering Crypt Warden Ground-Slam battle scars. Deterministic LCG so textures
+ * never perturb simulation Math.random() state.
+ */
+function createScorchTextures() {
+  if (typeof document === 'undefined') return { charTex: null, emberTex: null };
+
+  const size = 192;
+  const half = size * 0.5;
+  let seed = 0x51a7c93;
+  function nextRand() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+
+  // 1. Dark charred stone & radial soot blast texture
+  const charCanvas = document.createElement('canvas');
+  charCanvas.width = size;
+  charCanvas.height = size;
+  const cctx = charCanvas.getContext('2d');
+  cctx.clearRect(0, 0, size, size);
+
+  const baseGrad = cctx.createRadialGradient(half, half, size * 0.04, half, half, half * 0.94);
+  baseGrad.addColorStop(0.0, 'rgba(6, 5, 8, 0.95)');
+  baseGrad.addColorStop(0.34, 'rgba(10, 9, 13, 0.82)');
+  baseGrad.addColorStop(0.64, 'rgba(16, 14, 18, 0.44)');
+  baseGrad.addColorStop(0.86, 'rgba(18, 15, 19, 0.12)');
+  baseGrad.addColorStop(1.0, 'rgba(18, 15, 19, 0.0)');
+  cctx.fillStyle = baseGrad;
+  cctx.fillRect(0, 0, size, size);
+
+  // Irregular radial soot streaks & scorched stone lobes
+  for (let i = 0; i < 16; i++) {
+    const ang = (i / 16) * Math.PI * 2 + (nextRand() - 0.5) * 0.25;
+    const len = half * (0.58 + nextRand() * 0.34);
+    const width = 6 + nextRand() * 14;
+    cctx.save();
+    cctx.translate(half, half);
+    cctx.rotate(ang);
+    const sGrad = cctx.createLinearGradient(0, 0, len, 0);
+    sGrad.addColorStop(0.0, 'rgba(5, 4, 7, 0.72)');
+    sGrad.addColorStop(0.55, 'rgba(11, 9, 13, 0.34)');
+    sGrad.addColorStop(1.0, 'rgba(14, 12, 16, 0.0)');
+    cctx.fillStyle = sGrad;
+    cctx.beginPath();
+    cctx.moveTo(0, -width * 0.45);
+    cctx.lineTo(len, -width * 0.08);
+    cctx.lineTo(len, width * 0.08);
+    cctx.lineTo(0, width * 0.45);
+    cctx.closePath();
+    cctx.fill();
+    cctx.restore();
+  }
+
+  // 2. Glowing inner molten ember fissure crack texture (drawn additively over char disc)
+  const emberCanvas = document.createElement('canvas');
+  emberCanvas.width = size;
+  emberCanvas.height = size;
+  const ectx = emberCanvas.getContext('2d');
+  ectx.clearRect(0, 0, size, size);
+
+  const coreGrad = ectx.createRadialGradient(half, half, 2, half, half, half * 0.62);
+  coreGrad.addColorStop(0.0, 'rgba(255, 232, 156, 0.88)');
+  coreGrad.addColorStop(0.24, 'rgba(255, 118, 30, 0.60)');
+  coreGrad.addColorStop(0.58, 'rgba(204, 40, 12, 0.18)');
+  coreGrad.addColorStop(1.0, 'rgba(180, 26, 8, 0.0)');
+  ectx.fillStyle = coreGrad;
+  ectx.fillRect(0, 0, size, size);
+
+  // Branching jagged molten fissure cracks radiating from impact center
+  const cracks = [];
+  const crackCount = 9;
+  for (let i = 0; i < crackCount; i++) {
+    const baseAng = (i / crackCount) * Math.PI * 2 + (nextRand() - 0.5) * 0.34;
+    const maxR = half * (0.46 + nextRand() * 0.36);
+    const pts = [[half, half]];
+    const segs = 5;
+    let curAng = baseAng;
+    for (let s = 1; s <= segs; s++) {
+      curAng += (nextRand() - 0.5) * 0.36;
+      const r = (s / segs) * maxR;
+      pts.push([half + Math.cos(curAng) * r, half + Math.sin(curAng) * r]);
+    }
+    cracks.push(pts);
+
+    // Occasional secondary fork off mid-crack
+    if (i % 2 === 0 && pts.length >= 3) {
+      const forkStart = pts[2];
+      const forkAng = curAng + (nextRand() < 0.5 ? 0.55 : -0.55);
+      const fLen = maxR * 0.34;
+      cracks.push([
+        forkStart,
+        [
+          forkStart[0] + Math.cos(forkAng) * fLen * 0.55,
+          forkStart[1] + Math.sin(forkAng) * fLen * 0.55,
+        ],
+        [
+          forkStart[0] + Math.cos(forkAng + (nextRand() - 0.5) * 0.3) * fLen,
+          forkStart[1] + Math.sin(forkAng + (nextRand() - 0.5) * 0.3) * fLen,
+        ],
+      ]);
+    }
+  }
+
+  function strokeCracks(ctx, color, width) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < cracks.length; i++) {
+      const pts = cracks[i];
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let j = 1; j < pts.length; j++) {
+        ctx.lineTo(pts[j][0], pts[j][1]);
+      }
+      ctx.stroke();
+    }
+  }
+
+  // Etch dark fracture lines into the cooled char texture as well
+  strokeCracks(cctx, 'rgba(3, 2, 5, 0.78)', 2.4);
+
+  // Two-pass glowing molten fissure bloom + hot core filament
+  strokeCracks(ectx, 'rgba(255, 86, 20, 0.74)', 4.4);
+  strokeCracks(ectx, 'rgba(255, 240, 176, 0.94)', 1.5);
+
+  // Scattered glowing micro-cinders inside the scorch zone
+  for (let i = 0; i < 18; i++) {
+    const a = nextRand() * Math.PI * 2;
+    const r = half * (0.12 + nextRand() * 0.56);
+    const cx = half + Math.cos(a) * r;
+    const cy = half + Math.sin(a) * r;
+    const cr = 1.2 + nextRand() * 2.2;
+    const g = ectx.createRadialGradient(cx, cy, 0.2, cx, cy, cr * 2.1);
+    g.addColorStop(0.0, 'rgba(255, 232, 152, 0.9)');
+    g.addColorStop(0.5, 'rgba(255, 96, 24, 0.45)');
+    g.addColorStop(1.0, 'rgba(255, 60, 12, 0.0)');
+    ectx.fillStyle = g;
+    ectx.beginPath();
+    ectx.arc(cx, cy, cr * 2.1, 0, Math.PI * 2);
+    ectx.fill();
+  }
+
+  function makeTex(canvas) {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  return {
+    charTex: makeTex(charCanvas),
+    emberTex: makeTex(emberCanvas),
+  };
 }
 
 export function createParticleSystem(scene) {
@@ -81,6 +293,90 @@ export function createParticleSystem(scene) {
   solidMesh.count = 0;
   scene.add(solidMesh);
 
+  // Pool 3: Low-Lying Atmospheric Dungeon Ground Mist Wisps (1 draw call InstancedMesh)
+  // Soft cool mist-slate (0x4a6282) horizontal cloud wisps hugging y = 0.08..0.38
+  // at very low opacity (~0.045-0.085) so flagstones remain crisp and readable.
+  const mistTex = createMistTexture();
+  const mistGeo = new THREE.PlaneGeometry(1, 1);
+  mistGeo.rotateX(-Math.PI * 0.5);
+  const mistMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    map: mistTex,
+    transparent: true,
+    opacity: 0.072,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mistMesh = new THREE.InstancedMesh(mistGeo, mistMat, MAX_MIST);
+  mistMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mistMesh.frustumCulled = false;
+  mistMesh.renderOrder = 1;
+  mistMesh.setColorAt(0, new THREE.Color(0x4a6282));
+  mistMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  mistMesh.count = 0;
+  scene.add(mistMesh);
+
+  const mistItems = new Array(MAX_MIST);
+  for (let i = 0; i < MAX_MIST; i++) {
+    mistItems[i] = {
+      active: false,
+      x: 0, y: 0.16, z: 0,
+      vx: 0, vy: 0, vz: 0,
+      ry: 0, vry: 0,
+      tiltX: 0, tiltZ: 0,
+      sx: 2.8, sz: 2.4,
+      age: 0, life: 7.0,
+      curlPhase: 0,
+      intensity: 1.0,
+      color: new THREE.Color(0x4a6282),
+    };
+  }
+  let mistCursor = 0;
+  let mistSeeded = false;
+  let mistSpawnAcc = 0;
+
+  function spawnMistWisp(centerX, centerZ, initialAgeFrac = 0) {
+    let m = null;
+    for (let step = 0; step < MAX_MIST; step++) {
+      const idx = (mistCursor + step) % MAX_MIST;
+      if (!mistItems[idx].active) {
+        mistCursor = (idx + 1) % MAX_MIST;
+        m = mistItems[idx];
+        break;
+      }
+    }
+    if (!m) {
+      m = mistItems[mistCursor];
+      mistCursor = (mistCursor + 1) % MAX_MIST;
+    }
+
+    const ang = Math.random() * Math.PI * 2;
+    const dist = 1.4 + Math.sqrt(Math.random()) * 10.6; // Spread smoothly within ~12 units of hero
+    const driftAng = Math.random() * Math.PI * 2;
+    const driftSpd = 0.12 + Math.random() * 0.22;
+
+    m.active = true;
+    m.x = centerX + Math.cos(ang) * dist;
+    m.y = 0.08 + Math.random() * 0.30; // Hugs y = 0.08..0.38 above flagstones
+    m.z = centerZ + Math.sin(ang) * dist;
+    m.vx = Math.cos(driftAng) * driftSpd;
+    m.vy = (Math.random() - 0.45) * 0.015;
+    m.vz = Math.sin(driftAng) * driftSpd;
+    m.ry = Math.random() * Math.PI * 2;
+    m.vry = (Math.random() - 0.5) * 0.16;
+    m.tiltX = (Math.random() - 0.5) * 0.08;
+    m.tiltZ = (Math.random() - 0.5) * 0.08;
+    m.sx = 2.3 + Math.random() * 2.1;
+    m.sz = 2.0 + Math.random() * 1.9;
+    m.life = 5.8 + Math.random() * 4.0;
+    m.age = initialAgeFrac * m.life;
+    m.curlPhase = Math.random() * Math.PI * 2;
+    // Maps material opacity 0.072 across effective ~0.045..0.085 per wisp
+    m.intensity = 0.64 + Math.random() * 0.54;
+    m.color.setHex(pick(MIST_COLORS));
+  }
+
   function createPool(maxCount) {
     const items = new Array(maxCount);
     for (let i = 0; i < maxCount; i++) {
@@ -110,6 +406,98 @@ export function createParticleSystem(scene) {
 
   const glowPool = createPool(MAX_GLOW);
   const solidPool = createPool(MAX_SOLID);
+
+  // Pool 4: Expanding Ground Shockwave Rings (MAX_RINGS = 12 thin ring meshes at y = 0.035)
+  const ringGeo = new THREE.RingGeometry(0.82, 1.0, 44);
+  ringGeo.rotateX(-Math.PI * 0.5);
+  const ringItems = new Array(MAX_RINGS);
+  for (let i = 0; i < MAX_RINGS; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffc858,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(ringGeo, mat);
+    mesh.position.set(0, 0.035 + i * 0.0004, 0);
+    mesh.renderOrder = 3;
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    scene.add(mesh);
+    ringItems[i] = {
+      active: false,
+      x: 0,
+      z: 0,
+      yOffset: 0.035 + i * 0.0004,
+      startRadius: 0.2,
+      maxRadius: 1.6,
+      age: 0,
+      delay: 0,
+      duration: 0.3,
+      mesh,
+      mat,
+    };
+  }
+
+  // Pool 5: Lingering Charred Arena Scorch Decals (MAX_SCORCH = 10 at y = 0.016)
+  const { charTex: scorchCharTex, emberTex: scorchEmberTex } = createScorchTextures();
+  const scorchGeo = new THREE.PlaneGeometry(2, 2);
+  scorchGeo.rotateX(-Math.PI * 0.5);
+  const scorchItems = new Array(MAX_SCORCH);
+  const scorchHotColor = new THREE.Color(0xff9b38);
+  const scorchCoolColor = new THREE.Color(0xb8240a);
+  for (let i = 0; i < MAX_SCORCH; i++) {
+    const charMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      map: scorchCharTex,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const charMesh = new THREE.Mesh(scorchGeo, charMat);
+    charMesh.position.set(0, 0.016 + i * 0.0003, 0);
+    charMesh.renderOrder = 1;
+    charMesh.frustumCulled = false;
+    charMesh.visible = false;
+    scene.add(charMesh);
+
+    const emberMat = new THREE.MeshBasicMaterial({
+      color: 0xff9b38,
+      map: scorchEmberTex,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const emberMesh = new THREE.Mesh(scorchGeo, emberMat);
+    emberMesh.position.set(0, 0.019 + i * 0.0003, 0);
+    emberMesh.renderOrder = 2;
+    emberMesh.frustumCulled = false;
+    emberMesh.visible = false;
+    scene.add(emberMesh);
+
+    scorchItems[i] = {
+      active: false,
+      x: 0,
+      z: 0,
+      charY: 0.016 + i * 0.0003,
+      emberY: 0.019 + i * 0.0003,
+      radius: 2.3,
+      rotY: 0,
+      age: 0,
+      hotDuration: 1.5,
+      coolDuration: 9.0,
+      fadeDuration: 1.6,
+      totalLife: 12.1,
+      charMesh,
+      charMat,
+      emberMesh,
+      emberMat,
+    };
+  }
+  let scorchSeq = 0;
 
   function alloc(pool) {
     for (let step = 0; step < pool.maxCount; step++) {
@@ -175,7 +563,7 @@ export function createParticleSystem(scene) {
         vx: (Math.random() - 0.5) * 0.52,
         vy: 0.85 + Math.random() * 1.15,
         vz: (Math.random() - 0.5) * 0.52,
-        size: 0.042 + Math.random() * 0.044,
+        size: 0.040 + Math.random() * 0.042,
         life: 0.62 + Math.random() * 0.68,
         gravity: 0.42,
         drag: 0.965,
@@ -278,7 +666,7 @@ export function createParticleSystem(scene) {
     const pz = pos.z ?? 0;
 
     // Expanding radial shockwave spark ring
-    const ringCount = 32;
+    const ringCount = 34;
     for (let i = 0; i < ringCount; i++) {
       const ang = (i / ringCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.1;
       const spd = radius * 2.35 + Math.random() * 1.8;
@@ -287,14 +675,18 @@ export function createParticleSystem(scene) {
         y: 0.16,
         z: pz + Math.sin(ang) * 0.45,
         vx: Math.cos(ang) * spd,
-        vy: 0.9 + Math.random() * 2.2,
+        vy: 0.9 + Math.random() * 2.3,
         vz: Math.sin(ang) * spd,
+        sx: 0.065,
+        sy: 0.065,
+        sz: 0.13 + Math.random() * 0.08,
+        ry: ang,
         size: 0.085 + Math.random() * 0.06,
-        life: 0.34 + Math.random() * 0.24,
+        life: 0.34 + Math.random() * 0.26,
         gravity: -9.5,
-        bounce: 0.32,
+        bounce: 0.34,
         drag: 0.91,
-        color: i % 3 === 0 ? 0xfff0a8 : (i % 2 === 0 ? 0xff7020 : 0xff3b18),
+        color: i % 3 === 0 ? 0xfff4b8 : (i % 2 === 0 ? 0xff7020 : 0xff3b18),
       });
     }
 
@@ -331,7 +723,7 @@ export function createParticleSystem(scene) {
     const py = (pos.y ?? 0) + 0.86;
     const pz = pos.z ?? 0;
     const isHeavy = !!(opts && opts.heavy);
-    const count = isHeavy ? 18 : 11;
+    const count = isHeavy ? 20 : 12;
     const span = isHeavy ? 2.15 : 1.9;
 
     for (let i = 0; i < count; i++) {
@@ -340,18 +732,22 @@ export function createParticleSystem(scene) {
       const r = radius * (isHeavy ? (0.78 + Math.random() * 0.36) : (0.72 + Math.random() * 0.34));
       const sx = Math.sin(a);
       const cz = Math.cos(a);
+      const sparkSize = isHeavy ? (0.048 + Math.random() * 0.042) : (0.038 + Math.random() * 0.032);
       spawnParticle(glowPool, {
         x: px + sx * r,
         y: py + (isHeavy ? (0.42 - u * 0.65) : (Math.random() - 0.5) * 0.18),
         z: pz + cz * r,
-        vx: sx * (isHeavy ? (2.2 + Math.random() * 2.2) : (1.4 + Math.random() * 1.6)) + cz * 1.1,
+        vx: sx * (isHeavy ? (2.3 + Math.random() * 2.3) : (1.5 + Math.random() * 1.7)) + cz * 1.15,
         vy: isHeavy ? (0.5 + Math.random() * 1.4) : (0.3 + Math.random() * 0.9),
-        vz: cz * (isHeavy ? (2.2 + Math.random() * 2.2) : (1.4 + Math.random() * 1.6)) - sx * 1.1,
-        size: isHeavy ? (0.055 + Math.random() * 0.042) : (0.042 + Math.random() * 0.035),
+        vz: cz * (isHeavy ? (2.3 + Math.random() * 2.3) : (1.5 + Math.random() * 1.7)) - sx * 1.15,
+        sx: sparkSize * 0.72,
+        sy: sparkSize * 0.72,
+        sz: sparkSize * 1.75,
+        ry: a,
         life: isHeavy ? (0.24 + Math.random() * 0.22) : (0.18 + Math.random() * 0.18),
-        gravity: -4.5,
+        gravity: -4.8,
         drag: 0.92,
-        color: i % 3 === 0 ? 0xffffff : (isHeavy ? 0xffb848 : color),
+        color: i % 3 === 0 ? 0xfff8dc : (isHeavy ? 0xffb848 : color),
       });
     }
   }
@@ -365,22 +761,31 @@ export function createParticleSystem(scene) {
     const nx = dirX / dLen;
     const nz = dirZ / dLen;
 
-    for (let i = 0; i < count; i++) {
+    const sparkCount = count + 3;
+    for (let i = 0; i < sparkCount; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = 2.2 + Math.random() * 4.0;
+      const spd = 2.4 + Math.random() * 4.4;
+      const vx = Math.cos(ang) * spd + nx * 2.6;
+      const vz = Math.sin(ang) * spd + nz * 2.6;
+      const isHotCore = i < 4;
+      const s = isHotCore ? (0.036 + Math.random() * 0.026) : (0.044 + Math.random() * 0.044);
       spawnParticle(glowPool, {
         x: px + (Math.random() - 0.5) * 0.16,
         y: py + (Math.random() - 0.5) * 0.22,
         z: pz + (Math.random() - 0.5) * 0.16,
-        vx: Math.cos(ang) * spd + nx * 2.4,
-        vy: 1.5 + Math.random() * 3.3,
-        vz: Math.sin(ang) * spd + nz * 2.4,
-        size: 0.046 + Math.random() * 0.048,
-        life: 0.24 + Math.random() * 0.28,
-        gravity: -13.5,
-        bounce: 0.36,
+        vx,
+        vy: 1.6 + Math.random() * 3.5,
+        vz,
+        sx: s * 0.72,
+        sy: s * 0.72,
+        sz: s * 1.85,
+        ry: Math.atan2(vx, vz),
+        vrx: (Math.random() - 0.5) * 8,
+        life: isHotCore ? (0.18 + Math.random() * 0.18) : (0.26 + Math.random() * 0.30),
+        gravity: -14.0,
+        bounce: 0.38,
         drag: 0.95,
-        color: i % 4 === 0 ? 0xfff8e2 : color,
+        color: isHotCore ? 0xffffff : (i % 3 === 0 ? 0xfff2c6 : color),
       });
     }
 
@@ -475,7 +880,7 @@ export function createParticleSystem(scene) {
     }
 
     if (t === 'rat' || t === 'giant_rat') {
-      // Dark impact fur/dust puffs + fiery crimson/amber sparks
+      // Dark gritty sewer-fur puffs + fiery crimson/amber sparks
       for (let i = 0; i < 14; i++) {
         const ang = Math.random() * Math.PI * 2;
         const spd = 1.2 + Math.random() * 2.6;
@@ -494,7 +899,7 @@ export function createParticleSystem(scene) {
           growRate: 0.4,
           gravity: -5.5,
           drag: 0.92,
-          color: i % 2 === 0 ? 0x3b2f28 : 0x564940,
+          color: i % 2 === 0 ? 0x2d231d : 0x1f1814,
         });
       }
       for (let i = 0; i < 14; i++) {
@@ -510,14 +915,14 @@ export function createParticleSystem(scene) {
           size: 0.05 + Math.random() * 0.04,
           life: 0.32 + Math.random() * 0.28,
           gravity: -11.0,
-          color: i % 2 === 0 ? 0xff5a2b : 0xffbe62,
+          color: i % 2 === 0 ? 0xff2a18 : 0xffbe62,
         });
       }
       return;
     }
 
     if (t === 'boss' || t === 'crypt_warden' || t === 'bone_lord') {
-      // Dramatic explosion of charred bone shards & horned skull lingering ~4.8s + shockwave ring!
+      // Dramatic explosion of blackened iron shards, charred bones & horned skull + molten shockwave!
       for (let i = 0; i < 30; i++) {
         const ang = Math.random() * Math.PI * 2;
         const spd = 2.6 + Math.random() * 5.4;
@@ -537,7 +942,7 @@ export function createParticleSystem(scene) {
           gravity: -18.5,
           bounce: 0.48,
           drag: 0.985,
-          color: i % 3 === 0 ? 0x30343c : pick(BONE_COLORS),
+          color: i % 3 === 0 ? 0x1c202a : (i % 5 === 0 ? 0x8a6938 : pick(BONE_COLORS)),
         });
       }
       spawnParticle(solidPool, {
@@ -552,7 +957,7 @@ export function createParticleSystem(scene) {
         gravity: -18.0,
         bounce: 0.52,
         drag: 0.985,
-        color: 0xb4a88e,
+        color: 0x63594a,
       });
       for (let i = 0; i < 32; i++) {
         const ang = (i / 32) * Math.PI * 2;
@@ -568,7 +973,7 @@ export function createParticleSystem(scene) {
           life: 0.48 + Math.random() * 0.35,
           gravity: -4.0,
           drag: 0.93,
-          color: i % 2 === 0 ? 0xff7824 : 0xffe08a,
+          color: i % 2 === 0 ? 0xff6a1a : 0xffe08a,
         });
       }
       for (let i = 0; i < 28; i++) {
@@ -614,7 +1019,7 @@ export function createParticleSystem(scene) {
         gravity: -18.5,
         bounce: 0.50,
         drag: 0.985,
-        color: i === 0 ? 0x5a4033 : pick(BONE_COLORS),
+        color: i === 0 ? 0x52392c : pick(BONE_COLORS),
       });
     }
     // Tumbling skull chunk lingering on flagstones
@@ -630,7 +1035,7 @@ export function createParticleSystem(scene) {
       gravity: -18.0,
       bounce: 0.54,
       drag: 0.985,
-      color: 0xc4b89c,
+      color: 0xa89b82,
     });
     // Bone-dust & fading eye-flame sparks
     for (let i = 0; i < 10; i++) {
@@ -643,7 +1048,7 @@ export function createParticleSystem(scene) {
         size: 0.052,
         life: 0.35 + Math.random() * 0.25,
         gravity: -4.0,
-        color: i % 2 === 0 ? 0xc8ff54 : 0xffe0a0,
+        color: i % 2 === 0 ? 0xd8ff55 : 0xffe0a0,
       });
     }
   }
@@ -738,6 +1143,85 @@ export function createParticleSystem(scene) {
         color: pick(GOLD_COLORS),
       });
     }
+  }
+
+  function emitShockwave(pos, maxRadius = 1.6, color = 0xffc858, duration = 0.30, delay = 0) {
+    if (!pos) return;
+    let slot = null;
+    let oldest = ringItems[0];
+    let oldestFrac = -1;
+    for (let i = 0; i < MAX_RINGS; i++) {
+      const r = ringItems[i];
+      if (!r.active) {
+        slot = r;
+        break;
+      }
+      const frac = r.age / (r.duration || 0.3);
+      if (frac > oldestFrac) {
+        oldestFrac = frac;
+        oldest = r;
+      }
+    }
+    if (!slot) slot = oldest;
+
+    const rad = Math.max(0.4, Number(maxRadius) || 1.6);
+    slot.active = true;
+    slot.x = pos.x ?? 0;
+    slot.z = pos.z ?? 0;
+    slot.maxRadius = rad;
+    slot.startRadius = Math.min(0.32, rad * 0.16);
+    slot.duration = Math.max(0.08, Number(duration) || 0.30);
+    slot.delay = Math.max(0, Number(delay) || 0);
+    slot.age = 0;
+    slot.mat.color.setHex(color ?? 0xffc858);
+    slot.mat.opacity = 0;
+    slot.mesh.position.set(slot.x, slot.yOffset, slot.z);
+    slot.mesh.scale.set(slot.startRadius, 1, slot.startRadius);
+    slot.mesh.visible = slot.delay <= 0;
+  }
+
+  function emitScorchDecal(pos, radius = 2.3) {
+    if (!pos) return;
+    let slot = null;
+    let oldest = scorchItems[0];
+    let oldestAge = -1;
+    for (let i = 0; i < MAX_SCORCH; i++) {
+      const s = scorchItems[i];
+      if (!s.active) {
+        slot = s;
+        break;
+      }
+      if (s.age > oldestAge) {
+        oldestAge = s.age;
+        oldest = s;
+      }
+    }
+    if (!slot) slot = oldest;
+
+    const rad = Math.max(0.5, Number(radius) || 2.3);
+    slot.active = true;
+    slot.x = pos.x ?? 0;
+    slot.z = pos.z ?? 0;
+    slot.radius = rad;
+    slot.rotY = (scorchSeq++ * 1.6180339) % (Math.PI * 2);
+    slot.age = 0;
+    slot.hotDuration = 1.5;
+    slot.coolDuration = 9.0;
+    slot.fadeDuration = 1.6;
+    slot.totalLife = slot.hotDuration + slot.coolDuration + slot.fadeDuration;
+
+    slot.charMesh.position.set(slot.x, slot.charY, slot.z);
+    slot.charMesh.rotation.y = slot.rotY;
+    slot.charMesh.scale.set(rad * 0.55, 1, rad * 0.55);
+    slot.charMat.opacity = 0.0;
+    slot.charMesh.visible = true;
+
+    slot.emberMesh.position.set(slot.x, slot.emberY, slot.z);
+    slot.emberMesh.rotation.y = slot.rotY;
+    slot.emberMesh.scale.set(rad * 0.55, 1, rad * 0.55);
+    slot.emberMat.color.copy(scorchHotColor);
+    slot.emberMat.opacity = 0.0;
+    slot.emberMesh.visible = true;
   }
 
   // ---- Per-Frame Update ----
@@ -851,6 +1335,175 @@ export function createParticleSystem(scene) {
     mesh.count = count;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
+  function stepMist(dt, time, playerPos) {
+    if (playerPos) {
+      if (!mistSeeded) {
+        mistSeeded = true;
+        for (let i = 0; i < 26; i++) {
+          spawnMistWisp(playerPos.x ?? 0, playerPos.z ?? 0, 0.12 + Math.random() * 0.72);
+        }
+      }
+      mistSpawnAcc += dt * 4.4;
+      while (mistSpawnAcc >= 1) {
+        mistSpawnAcc -= 1;
+        spawnMistWisp(playerPos.x ?? 0, playerPos.z ?? 0, 0);
+      }
+    }
+
+    let count = 0;
+    const px = playerPos ? (playerPos.x ?? 0) : 0;
+    const pz = playerPos ? (playerPos.z ?? 0) : 0;
+
+    for (let i = 0; i < MAX_MIST; i++) {
+      const m = mistItems[i];
+      if (!m.active) continue;
+
+      m.age += dt;
+      if (playerPos) {
+        const dx = m.x - px;
+        const dz = m.z - pz;
+        if (dx * dx + dz * dz > 15.5 * 15.5) {
+          // Gently hasten fade-out for distant mist wisps outside hero radius
+          m.age += dt * 2.2;
+        }
+      }
+
+      if (m.age >= m.life) {
+        m.active = false;
+        continue;
+      }
+
+      const u = m.age / m.life;
+      // Smooth bell-curve dissolve so wisps materialize and fade imperceptibly
+      const bell = Math.sin(u * Math.PI);
+      const fade = bell * bell;
+
+      // Lazy atmospheric drift & subtle curl across the flagstones
+      const curl = Math.sin(time * 0.55 + m.curlPhase) * 0.08;
+      m.x += (m.vx + curl) * dt;
+      m.z += (m.vz + Math.cos(time * 0.48 + m.curlPhase) * 0.08) * dt;
+      m.y = Math.max(0.08, Math.min(0.38, m.y + (m.vy + Math.sin(time * 0.7 + m.curlPhase) * 0.012) * dt));
+      m.ry += m.vry * dt;
+
+      const grow = 0.80 + u * 0.42;
+      dummy.position.set(m.x, m.y, m.z);
+      dummy.rotation.set(m.tiltX, m.ry, m.tiltZ);
+      dummy.scale.set(m.sx * grow, 1, m.sz * grow);
+      dummy.updateMatrix();
+      mistMesh.setMatrixAt(count, dummy.matrix);
+
+      tmpColor.copy(m.color).multiplyScalar(fade * m.intensity);
+      mistMesh.setColorAt(count, tmpColor);
+      count++;
+    }
+
+    mistMesh.count = count;
+    mistMesh.instanceMatrix.needsUpdate = true;
+    if (mistMesh.instanceColor) mistMesh.instanceColor.needsUpdate = true;
+  }
+
+  function stepShockwaves(dt) {
+    for (let i = 0; i < MAX_RINGS; i++) {
+      const r = ringItems[i];
+      if (!r.active) continue;
+
+      if (r.delay > 0) {
+        r.delay -= dt;
+        if (r.delay > 0) {
+          r.mesh.visible = false;
+          continue;
+        }
+        r.age += -r.delay;
+        r.delay = 0;
+      } else {
+        r.age += dt;
+      }
+
+      if (r.age >= r.duration) {
+        r.active = false;
+        r.mesh.visible = false;
+        continue;
+      }
+
+      const u = r.age / r.duration;
+      const easeOut = 1 - Math.pow(1 - u, 2.4);
+      const radius = r.startRadius + (r.maxRadius - r.startRadius) * easeOut;
+
+      let opacity;
+      if (u < 0.12) {
+        opacity = 0.65 + 0.27 * (u / 0.12);
+      } else {
+        const fade = 1 - (u - 0.12) / 0.88;
+        opacity = 0.92 * fade * fade;
+      }
+
+      r.mesh.visible = true;
+      r.mesh.scale.set(radius, 1, radius);
+      r.mat.opacity = Math.max(0, Math.min(1, opacity));
+    }
+  }
+
+  function stepScorchDecals(dt, time) {
+    for (let i = 0; i < MAX_SCORCH; i++) {
+      const s = scorchItems[i];
+      if (!s.active) continue;
+
+      s.age += dt;
+      if (s.age >= s.totalLife) {
+        s.active = false;
+        s.charMesh.visible = false;
+        s.emberMesh.visible = false;
+        continue;
+      }
+
+      // Snappy impact stamp-in during first 0.10s
+      const stampT = Math.min(1, s.age / 0.10);
+      const stampEase = 1 - (1 - stampT) * (1 - stampT);
+      const curRadius = s.radius * (0.55 + 0.45 * stampEase);
+
+      // Dark charred stone disc: stays visible through hot + ~9s cool period, then fades smoothly
+      const coolEnd = s.hotDuration + s.coolDuration;
+      let charOpacity;
+      if (s.age < 0.12) {
+        charOpacity = 0.84 * (s.age / 0.12);
+      } else if (s.age < coolEnd) {
+        const settle = (s.age - 0.12) / Math.max(0.1, coolEnd - 0.12);
+        charOpacity = 0.84 - 0.12 * settle;
+      } else {
+        const fadeU = (s.age - coolEnd) / Math.max(0.1, s.fadeDuration);
+        charOpacity = 0.72 * Math.max(0, 1 - fadeU);
+      }
+
+      s.charMesh.visible = charOpacity > 0.004;
+      s.charMesh.scale.set(curRadius, 1, curRadius);
+      s.charMat.opacity = charOpacity;
+
+      // Glowing inner ember cracks: blazing orange-gold for ~1.5s, cooling organically to dark stone
+      const emberFadeEnd = s.hotDuration + 0.85;
+      if (s.age < emberFadeEnd) {
+        const flicker = 0.92 + 0.08 * Math.sin(time * 16.0 + s.rotY * 3.0);
+        let emberOpacity;
+        let coolMix;
+        if (s.age < s.hotDuration) {
+          const hotU = s.age / s.hotDuration;
+          emberOpacity = (0.94 - 0.48 * hotU * hotU) * flicker;
+          coolMix = hotU * 0.75;
+        } else {
+          const tailU = (s.age - s.hotDuration) / 0.85;
+          const inv = 1 - tailU;
+          emberOpacity = 0.46 * inv * inv * flicker;
+          coolMix = 0.75 + 0.25 * tailU;
+        }
+        s.emberMat.color.copy(scorchHotColor).lerp(scorchCoolColor, coolMix);
+        s.emberMat.opacity = Math.max(0, emberOpacity);
+        s.emberMesh.scale.set(curRadius, 1, curRadius);
+        s.emberMesh.visible = s.emberMat.opacity > 0.005;
+      } else {
+        s.emberMesh.visible = false;
+      }
+    }
   }
 
   function update(dt, time, playerPos, torchWorldPos, torchFlames) {
@@ -967,15 +1620,38 @@ export function createParticleSystem(scene) {
 
     stepPool(glowPool, glowMesh, safeDt, time || 0, true);
     stepPool(solidPool, solidMesh, safeDt, time || 0, false);
+    stepMist(safeDt, time || 0, playerPos);
+    stepShockwaves(safeDt);
+    stepScorchDecals(safeDt, time || 0);
   }
 
   function dispose() {
     scene.remove(glowMesh);
     scene.remove(solidMesh);
+    scene.remove(mistMesh);
     glowGeo.dispose();
     glowMat.dispose();
     solidGeo.dispose();
     solidMat.dispose();
+    mistGeo.dispose();
+    mistMat.dispose();
+    if (mistTex) mistTex.dispose();
+
+    for (let i = 0; i < MAX_RINGS; i++) {
+      scene.remove(ringItems[i].mesh);
+      ringItems[i].mat.dispose();
+    }
+    ringGeo.dispose();
+
+    for (let i = 0; i < MAX_SCORCH; i++) {
+      scene.remove(scorchItems[i].charMesh);
+      scene.remove(scorchItems[i].emberMesh);
+      scorchItems[i].charMat.dispose();
+      scorchItems[i].emberMat.dispose();
+    }
+    scorchGeo.dispose();
+    if (scorchCharTex) scorchCharTex.dispose();
+    if (scorchEmberTex) scorchEmberTex.dispose();
   }
 
   return {
@@ -987,6 +1663,8 @@ export function createParticleSystem(scene) {
     emitHitSparks,
     emitDeathBurst,
     emitPickup,
+    emitShockwave,
+    emitScorchDecal,
     update,
     dispose,
   };
