@@ -274,7 +274,7 @@ export function createHeroModel() {
   const hoodShadowMat = makeMat(0x090c12, 0.98, 0.0);
   const steelMat = makeMat(0x606c7b, 0.36, 0.74);
   const steelFullerMat = makeMat(0x2c3440, 0.48, 0.66);
-  const steelEdgeMat = makeMat(0x7c8a9b, 0.28, 0.78);
+  const steelEdgeMat = makeMat(0x7c8a9b, 0.26, 0.80, { emissive: 0x000000, emissiveIntensity: 0.0 });
   const woodMat = makeMat(0x3a2416, 0.92, 0.03);
   const coalMat = makeMat(0x26120a, 0.95, 0.02, { emissive: 0x9c2e08, emissiveIntensity: 1.15 });
   const coalBrightMat = makeGlowMat(0xff6b1c);
@@ -572,7 +572,7 @@ export function createHeroModel() {
   cowl.position.set(0, -0.07, -0.01);
   headPivot.add(cowl);
 
-  // --- Left Arm (+X): Held-High Burning Wooden Torch with Wrought-Iron Cage Basket ---
+  // --- Left Arm (+X): Articulated Shoulder + Elbow Holding Burning Wooden Torch ---
   const leftArmPivot = new THREE.Group();
   leftArmPivot.position.set(0.27, 0.20, 0.02);
   torso.add(leftArmPivot);
@@ -582,19 +582,23 @@ export function createHeroModel() {
   lUpperArm.rotation.x = -0.55;
   leftArmPivot.add(lUpperArm);
 
+  const leftElbowPivot = new THREE.Group();
+  leftElbowPivot.position.set(0.03, -0.15, 0.11);
+  leftArmPivot.add(leftElbowPivot);
+
   const lForearm = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.24, 7), ironDarkMat);
-  lForearm.position.set(0.04, -0.04, 0.21);
+  lForearm.position.set(0.01, 0.11, 0.10);
   lForearm.rotation.x = -1.35;
-  leftArmPivot.add(lForearm);
+  leftElbowPivot.add(lForearm);
 
   const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), leatherMat);
-  lHand.position.set(0.045, 0.03, 0.33);
-  leftArmPivot.add(lHand);
+  lHand.position.set(0.015, 0.18, 0.22);
+  leftElbowPivot.add(lHand);
 
   const torchGroup = new THREE.Group();
-  torchGroup.position.set(0.05, 0.04, 0.35);
+  torchGroup.position.set(0.02, 0.19, 0.24);
   torchGroup.rotation.x = 0.18;
-  leftArmPivot.add(torchGroup);
+  leftElbowPivot.add(torchGroup);
 
   const torchStick = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.022, 0.56, 7), woodMat);
   torchStick.position.y = 0.18;
@@ -690,7 +694,7 @@ export function createHeroModel() {
   torchTip.position.set(0, 0.68, 0);
   torchGroup.add(torchTip);
 
-  // --- Right Arm (-X): Fuller-Detail Steel Broadsword & Glowing Crimson Potion Vial ---
+  // --- Right Arm (-X): Articulated Shoulder + Elbow, Fuller-Detail Broadsword & Potion Vial ---
   const rightArmPivot = new THREE.Group();
   rightArmPivot.position.set(-0.27, 0.20, 0.02);
   torso.add(rightArmPivot);
@@ -700,20 +704,28 @@ export function createHeroModel() {
   rUpperArm.rotation.x = -0.3;
   rightArmPivot.add(rUpperArm);
 
+  const rightElbowPivot = new THREE.Group();
+  rightElbowPivot.position.set(-0.025, -0.19, 0.065);
+  rightArmPivot.add(rightElbowPivot);
+
+  const rElbowGuard = new THREE.Mesh(new THREE.SphereGeometry(0.052, 6, 5), ironMat);
+  rElbowGuard.scale.set(0.95, 0.9, 1.0);
+  rightElbowPivot.add(rElbowGuard);
+
   const rForearm = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.24, 7), ironDarkMat);
-  rForearm.position.set(-0.03, -0.18, 0.16);
+  rForearm.position.set(-0.005, 0.01, 0.095);
   rForearm.rotation.x = -1.15;
-  rightArmPivot.add(rForearm);
+  rightElbowPivot.add(rForearm);
 
   const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), leatherMat);
-  rHand.position.set(-0.03, -0.15, 0.29);
-  rightArmPivot.add(rHand);
+  rHand.position.set(-0.005, 0.04, 0.225);
+  rightElbowPivot.add(rHand);
 
   // Fuller-detail Steel Broadsword with Brass Crossguard & Faceted Pommel
   const swordGroup = new THREE.Group();
-  swordGroup.position.set(-0.03, -0.15, 0.30);
+  swordGroup.position.set(-0.005, 0.04, 0.235);
   swordGroup.rotation.x = Math.PI * 0.42;
-  rightArmPivot.add(swordGroup);
+  rightElbowPivot.add(swordGroup);
 
   const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.038, 0), brassMat);
   pommel.position.y = -0.145;
@@ -762,11 +774,26 @@ export function createHeroModel() {
   bladeTip.scale.set(1.0, 1.0, 0.28);
   swordGroup.add(bladeTip);
 
+  // Additive kinetic blade-tip glint ribbon (flashes along the blade during high-velocity strikes)
+  const bladeGlintMat = makeGlowMat(0xffe6a8, {
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const bladeGlint = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.88), bladeGlintMat);
+  bladeGlint.position.set(0, 0.56, 0.015);
+  bladeGlint.userData.noShadow = true;
+  bladeGlint.userData.noFlash = true;
+  bladeGlint.visible = false;
+  swordGroup.add(bladeGlint);
+
   // Detailed Glowing Crimson Potion Vial (shown in right hand during heal)
   const drinkPotionGroup = new THREE.Group();
-  drinkPotionGroup.position.set(-0.03, -0.11, 0.31);
+  drinkPotionGroup.position.set(-0.005, 0.08, 0.245);
   drinkPotionGroup.visible = false;
-  rightArmPivot.add(drinkPotionGroup);
+  rightElbowPivot.add(drinkPotionGroup);
 
   const vialBulb = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 7), potionMat);
   vialBulb.userData.noFlash = true;
@@ -804,29 +831,52 @@ export function createHeroModel() {
   healRingB.visible = false;
   group.add(healRingB);
 
-  // --- Sleek Translucent Crescent Sword Slash-Arc VFX (Standard + Heavy Combo 3) ---
+  // --- Multi-Layer Crescent Sword Slash-Arc VFX (Standard + Trailing After-Image + Heavy Combo 3) ---
   const slashPivot = new THREE.Group();
-  slashPivot.position.set(0, 0.84, 0.08);
+  slashPivot.position.set(0, 0.86, 0.12);
   group.add(slashPivot);
 
-  const slashArc = createSlashArcMesh(1.24, 1.98, Math.PI * 0.74, 0xffe6b0, 0xffc878, 0.64);
+  const slashArc = createSlashArcMesh(1.18, 2.04, Math.PI * 0.78, 0xffe6b0, 0xffc878, 0.68);
   slashPivot.add(slashArc);
 
-  const slashEdge = createSlashArcMesh(1.86, 2.04, Math.PI * 0.70, 0xfff3d0, 0xffb356, 0.58);
-  slashEdge.position.y = 0.02;
+  const slashEdge = createSlashArcMesh(1.88, 2.10, Math.PI * 0.72, 0xfff8dc, 0xffb85c, 0.72);
+  slashEdge.position.y = 0.022;
   slashPivot.add(slashEdge);
+
+  const slashTrailPivot = new THREE.Group();
+  slashTrailPivot.position.set(0, 0.86, 0.12);
+  group.add(slashTrailPivot);
+
+  const slashTrail = createSlashArcMesh(1.36, 1.94, Math.PI * 0.66, 0xffb858, 0xc86420, 0.42);
+  slashTrailPivot.add(slashTrail);
 
   // Wider brighter amber-steel crescent for Heavy Overhead Cleave (Combo Step 2)
   const heavySlashPivot = new THREE.Group();
-  heavySlashPivot.position.set(0, 0.96, 0.14);
+  heavySlashPivot.position.set(0, 1.02, 0.18);
   group.add(heavySlashPivot);
 
-  const heavySlashArc = createSlashArcMesh(1.12, 2.34, Math.PI * 0.88, 0xfff2c2, 0xffa430, 0.82);
+  const heavySlashArc = createSlashArcMesh(1.06, 2.42, Math.PI * 0.94, 0xfff4c8, 0xff9a28, 0.88);
   heavySlashPivot.add(heavySlashArc);
 
-  const heavySlashEdge = createSlashArcMesh(2.14, 2.40, Math.PI * 0.84, 0xffffff, 0xffc452, 0.78);
-  heavySlashEdge.position.y = 0.02;
+  const heavySlashEdge = createSlashArcMesh(2.20, 2.48, Math.PI * 0.88, 0xffffff, 0xffc852, 0.86);
+  heavySlashEdge.position.y = 0.024;
   heavySlashPivot.add(heavySlashEdge);
+
+  // Molten gold impact flash star on flagstones at Combo 3 cleave apex
+  const heavyImpactMat = makeGlowMat(0xffd86e, {
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const heavyImpactRing = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.68, 24), heavyImpactMat);
+  heavyImpactRing.rotation.x = -Math.PI * 0.5;
+  heavyImpactRing.position.set(0, 0.04, 1.15);
+  heavyImpactRing.userData.noShadow = true;
+  heavyImpactRing.userData.noFlash = true;
+  heavyImpactRing.visible = false;
+  group.add(heavyImpactRing);
 
   enableShadows(group, true, true);
   const flash = createFlashController(group);
@@ -848,7 +898,7 @@ export function createHeroModel() {
     const speedRatio = clamp(state.speedRatio ?? (moving ? 1 : 0), 0, 1.25);
     const swingProgress = state.swingProgress ?? -1;
     const swingDir = state.swingDir ?? 1;
-    const comboStep = state.comboStep ?? 0; // 0 = forehand, 1 = backhand, 2 = heavy overhead cleave
+    const comboStep = state.comboStep ?? 0; // 0 = forehand cut, 1 = rising backhand, 2 = leaping overhead cleave
     const angularVel = clamp(state.angularVel ?? 0, -14, 14);
     const hitTimer = state.hitTimer ?? 0;
     const potionTimer = state.potionTimer ?? 0;
@@ -864,10 +914,11 @@ export function createHeroModel() {
     torchLagSide = expLerp(torchLagSide, angularVel * 0.085, 9.0, safeDt);
 
     // Flame bends backward against forward run speed & sideways opposite turning
-    flamePivot.rotation.x = clamp(-0.24 * torchLagFwd + (f3 - 0.5) * 0.14, -0.52, 0.25);
+    const swingFlameWhip = (swingProgress >= 0 && swingProgress <= 1) ? Math.sin(swingProgress * Math.PI) * 0.28 : 0;
+    flamePivot.rotation.x = clamp(-0.24 * torchLagFwd - swingFlameWhip + (f3 - 0.5) * 0.14, -0.58, 0.25);
     flamePivot.rotation.z = clamp(torchLagSide * 0.72 + (f1 - 0.5) * 0.18, -0.48, 0.48);
 
-    flameOuter.scale.set(0.90 + f2 * 0.20, 0.84 + f1 * 0.34 + torchLagFwd * 0.12, 0.90 + f3 * 0.20);
+    flameOuter.scale.set(0.90 + f2 * 0.20, 0.84 + f1 * 0.34 + torchLagFwd * 0.12 + swingFlameWhip * 0.25, 0.90 + f3 * 0.20);
     flameOuter.rotation.z = (f1 - 0.5) * 0.22;
     flameOuter.rotation.x = (f3 - 0.5) * 0.16;
     flameMid.scale.set(0.88 + f3 * 0.18, 0.84 + f2 * 0.30, 0.88 + f1 * 0.18);
@@ -896,10 +947,10 @@ export function createHeroModel() {
     const lKneeBend = moving ? Math.max(0, Math.sin(walkPhase - 0.55)) * 0.78 * strideAmp : 0.04;
     const rKneeBend = moving ? Math.max(0, Math.sin(walkPhase + Math.PI - 0.55)) * 0.78 * strideAmp : 0.04;
 
-    leftLeg.hip.rotation.x = stride - lKneeBend * 0.32;
-    leftLeg.knee.rotation.x = lKneeBend;
-    rightLeg.hip.rotation.x = -stride - rKneeBend * 0.32;
-    rightLeg.knee.rotation.x = rKneeBend;
+    let lHipX = stride - lKneeBend * 0.32;
+    let lKneeX = lKneeBend;
+    let rHipX = -stride - rKneeBend * 0.32;
+    let rKneeX = rKneeBend;
 
     const breathe = Math.sin(time * 2.5);
     const walkBob = moving ? Math.abs(strideSin) * 0.072 * Math.min(1, speedRatio) : 0;
@@ -922,163 +973,427 @@ export function createHeroModel() {
     let lArmX = -0.34 + (moving ? -stride * 0.20 : Math.sin(time * 2.2) * 0.055) + torchLagFwd * 0.14;
     let lArmZ = 0.15 + Math.sin(time * 3.1) * 0.04 - torchLagSide * 0.32;
     let lArmY = (moving ? strideSin * 0.10 * strideAmp : 0) - torchLagSide * 0.25;
+    let lElbowX = moving ? -0.08 * strideAmp : 0;
 
-    // Right arm & Sword default pose
+    // Right arm, articulated elbow & sword default pose
     let rArmX = moving ? stride * 0.44 : Math.sin(time * 2.0 + 1.0) * 0.045;
     let rArmY = 0;
     let rArmZ = -0.10;
+    let rElbowX = moving ? -0.14 * Math.max(0, strideSin) * strideAmp : -0.06;
+    let rElbowZ = 0;
     let swordRotX = Math.PI * 0.42;
+    let swordRotY = 0;
     let swordRotZ = 0;
 
-    // 4. 3-Hit Combo Sword Animations
+    // 4. AAA 3-Hit Combo Sword Animations (Anticipation -> Snap-Strike -> Hold -> Recovery + Combat Footwork)
     slashArc.visible = false;
     slashEdge.visible = false;
+    slashTrail.visible = false;
     heavySlashArc.visible = false;
     heavySlashEdge.visible = false;
+    heavyImpactRing.visible = false;
+    bladeGlint.visible = false;
+    let bladeGlow = 0;
+    let bladeGlowHex = 0xffc668;
 
     if (swingProgress >= 0 && swingProgress <= 1) {
+      const stanceBlend = swingProgress < 0.82 ? 1.0 : (1 - (swingProgress - 0.82) / 0.18);
+
       if (comboStep === 2) {
-        // COMBO 3: HEAVY OVERHEAD CLEAVE (dramatic windup -> crushing vertical-diagonal cleave)
-        if (swingProgress < 0.28) {
-          const u = swingProgress / 0.28;
-          const ease = u * (2 - u);
-          bodyY -= 0.055 * ease; // Anticipation crouch dip
-          torsoPitch = -0.22 * ease;
-          torsoYaw = -0.34 * ease;
-          torsoRoll = -0.10 * ease;
-          rArmX = -2.42 * ease;
-          rArmY = -0.28 * ease;
-          rArmZ = -0.32 * ease;
-          lArmX -= 0.35 * ease; // Off-hand balances overhead lift
-          swordRotX = Math.PI * (0.42 - 0.18 * ease);
-        } else if (swingProgress < 0.62) {
-          const u = (swingProgress - 0.28) / 0.34;
-          const ease = 1 - Math.pow(1 - u, 3);
-          bodyY += Math.sin(u * Math.PI) * 0.065; // Springy lunge into slam
-          bodyZ += 0.10 * Math.sin(u * Math.PI);
-          torsoPitch = -0.22 + 0.58 * ease;
-          torsoYaw = -0.34 + 0.92 * ease;
-          torsoRoll = -0.10 + 0.22 * ease;
-          rArmX = -2.42 + 3.25 * ease;
-          rArmY = -0.28 + 0.72 * ease;
-          rArmZ = -0.32 + 0.18 * ease;
-          lArmX += 0.28 * ease;
-          swordRotX = Math.PI * (0.24 + 0.44 * ease);
-          swordRotZ = 0.16 * ease;
+        // COMBO 3: LEAPING EXECUTIONER'S OVERHEAD CLEAVE
+        // Phase A (0.00-0.29): Deep athletic crouch + high two-beat overhead sword draw + molten edge charge
+        // Phase B (0.29-0.55): Springy forward vault + explosive overhead-diagonal slam
+        // Phase C (0.55-0.71): Grounded heavy impact hold & squash
+        // Phase D (0.71-1.00): Muscular wrench recovery back to guard
+        if (swingProgress < 0.29) {
+          const u = swingProgress / 0.29;
+          const ease = 1 - Math.pow(1 - u, 2.2);
+          bodyY = -0.105 * ease;
+          bodyZ = -0.07 * ease;
+          bodyScaleY = 1 - 0.06 * ease;
+          bodyScaleX = 1 + 0.04 * ease;
+          torsoPitch = -0.28 * ease;
+          torsoYaw = -0.38 * ease;
+          torsoRoll = -0.12 * ease;
+          rArmX = -2.58 * ease;
+          rArmY = -0.24 * ease;
+          rArmZ = -0.28 * ease;
+          rElbowX = -0.78 * ease;
+          rElbowZ = -0.16 * ease;
+          lArmX = -0.78 * ease;
+          lArmY = 0.24 * ease;
+          lElbowX = -0.35 * ease;
+          swordRotX = Math.PI * (0.42 - 0.26 * ease);
+          swordRotZ = -0.14 * ease;
+          // Deep coiled combat stance knees
+          lHipX = -0.44 * ease;
+          lKneeX = 0.72 * ease;
+          rHipX = 0.28 * ease;
+          rKneeX = 0.56 * ease;
+          bladeGlow = ease * 0.95;
+          bladeGlowHex = 0xffa832;
+        } else if (swingProgress < 0.55) {
+          const u = (swingProgress - 0.29) / 0.26;
+          const snap = 1 - Math.pow(1 - u, 3.6);
+          const leapArc = Math.sin(u * Math.PI);
+          bodyY = -0.105 * (1 - u) + leapArc * 0.20;
+          bodyZ = -0.07 + 0.30 * snap;
+          bodyScaleY = 1 + leapArc * 0.08;
+          bodyScaleX = 1 - leapArc * 0.04;
+          torsoPitch = -0.28 + 0.78 * snap;
+          torsoYaw = -0.38 + 0.96 * snap;
+          torsoRoll = -0.12 + 0.26 * snap;
+          rArmX = -2.58 + 3.66 * snap;
+          rArmY = -0.24 + 0.68 * snap;
+          rArmZ = -0.28 + 0.24 * snap;
+          rElbowX = -0.78 + 0.96 * snap; // Whip elbow straight through strike!
+          rElbowZ = -0.16 + 0.24 * snap;
+          lArmX = -0.78 + 1.12 * snap;
+          lArmY = 0.24 - 0.52 * snap;
+          lElbowX = -0.35 * (1 - snap);
+          swordRotX = Math.PI * (0.16 + 0.56 * snap);
+          swordRotZ = -0.14 + 0.34 * snap;
+          // Lunge forward onto lead left leg, rear leg driving off flagstones
+          lHipX = -0.44 - 0.22 * snap;
+          lKneeX = 0.72 - 0.14 * leapArc;
+          rHipX = 0.28 + 0.36 * snap;
+          rKneeX = 0.56 - 0.34 * snap;
+          bladeGlow = 1.35;
+          bladeGlowHex = 0xffe484;
+          bladeGlint.visible = true;
+          bladeGlintMat.opacity = Math.sin(u * Math.PI) * 0.88;
+          bladeGlintMat.color.setHex(0xffe69a);
+          bladeGlint.scale.set(1.4, 1.15, 1);
+        } else if (swingProgress < 0.71) {
+          // Grounded heavy impact hold & recoil squash
+          const u = (swingProgress - 0.55) / 0.16;
+          const squash = Math.sin(u * Math.PI);
+          const settle = 1 - u * 0.14;
+          bodyY = -0.065 * squash;
+          bodyZ = 0.23 * settle;
+          bodyScaleY = 1 - 0.08 * squash;
+          bodyScaleX = 1 + 0.06 * squash;
+          bodyScaleZ = 1 + 0.05 * squash;
+          torsoPitch = 0.50 + 0.06 * squash;
+          torsoYaw = 0.58;
+          torsoRoll = 0.14;
+          rArmX = 1.08 + 0.08 * squash;
+          rArmY = 0.44;
+          rArmZ = -0.04;
+          rElbowX = 0.18 - 0.08 * u;
+          rElbowZ = 0.08;
+          lArmX = 0.34;
+          lArmY = -0.28;
+          swordRotX = Math.PI * 0.72;
+          swordRotZ = 0.20;
+          lHipX = -0.66;
+          lKneeX = 0.76 + 0.12 * squash;
+          rHipX = 0.64;
+          rKneeX = 0.28;
+          bladeGlow = 1.1 * (1 - u * 0.55);
+          bladeGlowHex = 0xffc452;
         } else {
-          const u = (swingProgress - 0.62) / 0.38;
-          const ease = 1 - u;
-          torsoPitch = 0.36 * ease;
+          // Smooth muscular recovery
+          const u = (swingProgress - 0.71) / 0.29;
+          const ease = 1 - (u * u * (3 - 2 * u));
+          bodyZ = 0.20 * ease;
+          torsoPitch = 0.48 * ease;
           torsoYaw = 0.58 * ease;
-          torsoRoll = 0.12 * ease;
-          rArmX = 0.83 * ease;
+          torsoRoll = 0.14 * ease;
+          rArmX = 1.05 * ease;
           rArmY = 0.44 * ease;
-          rArmZ = -0.10 - 0.04 * ease;
-          swordRotX = Math.PI * (0.42 + 0.26 * ease);
-          swordRotZ = 0.16 * ease;
+          rArmZ = -0.10 + 0.06 * ease;
+          rElbowX = 0.10 * ease - 0.06 * (1 - ease);
+          lArmX = lArmX * (1 - ease) + 0.34 * ease;
+          lArmY = lArmY * (1 - ease) - 0.28 * ease;
+          swordRotX = Math.PI * (0.42 + 0.30 * ease);
+          swordRotZ = 0.20 * ease;
+          lHipX = lHipX * (1 - stanceBlend) + (-0.66 * ease) * stanceBlend;
+          lKneeX = lKneeX * (1 - stanceBlend) + (0.76 * ease) * stanceBlend;
+          rHipX = rHipX * (1 - stanceBlend) + (0.64 * ease) * stanceBlend;
+          rKneeX = rKneeX * (1 - stanceBlend) + (0.28 * ease) * stanceBlend;
+          bladeGlow = 0.5 * ease;
+          bladeGlowHex = 0xffa832;
         }
 
-        // Brighter wider amber-steel diagonal-overhead cleave arc
-        if (swingProgress >= 0.25 && swingProgress <= 0.72) {
-          const u = (swingProgress - 0.25) / 0.47;
-          const alpha = Math.sin(u * Math.PI);
+        // Blazing wide amber-white overhead cleave arc + ground impact flash ring (ease-locked to blade tip!)
+        if (swingProgress >= 0.29 && swingProgress <= 0.68) {
+          const u = (swingProgress - 0.29) / 0.39;
+          const arcEase = 1 - Math.pow(1 - u, 2.5);
+          const alpha = Math.pow(Math.sin(u * Math.PI), 0.72);
           heavySlashArc.visible = true;
           heavySlashEdge.visible = true;
-          heavySlashArc.material.opacity = alpha * 0.86;
-          heavySlashEdge.material.opacity = alpha * 0.82;
-          // Tilted dramatically into an overhead-to-diagonal cleave plane
-          heavySlashPivot.scale.set(1.06, 1.06, 1.06);
-          heavySlashPivot.rotation.set(-0.34 + u * 0.58, -0.78 + u * 1.66, 0.88 - u * 0.30);
+          heavySlashArc.material.opacity = alpha * 0.90;
+          heavySlashEdge.material.opacity = alpha * 0.88;
+          heavySlashPivot.scale.set(1.08, 1.08, 1.08);
+          heavySlashPivot.rotation.set(-0.42 + arcEase * 0.78, -0.78 + arcEase * 1.66, 0.94 - arcEase * 0.34);
+        }
+        if (swingProgress >= 0.48 && swingProgress <= 0.78) {
+          const u = (swingProgress - 0.48) / 0.30;
+          const fade = 1 - u;
+          heavyImpactRing.visible = true;
+          heavyImpactRing.scale.setScalar(0.55 + u * 1.45);
+          heavyImpactMat.opacity = fade * fade * 0.78;
         }
       } else if (comboStep === 1) {
-        // COMBO 2: BACKHAND RETURN SLASH (snappy reverse diagonal arc with torso counter-twist)
-        const dir = -1;
-        if (swingProgress < 0.16) {
-          const u = swingProgress / 0.16;
-          torsoYaw = -dir * 0.62 * u;
-          torsoPitch = 0.12 * u;
-          rArmY = -dir * 1.15 * u;
-          rArmX = -0.36 * u;
-          rArmZ = -0.25 * u;
-          swordRotX = Math.PI * 0.50;
-          swordRotZ = -0.28 * u;
-        } else if (swingProgress < 0.56) {
-          const u = (swingProgress - 0.16) / 0.40;
-          const ease = 1 - Math.pow(1 - u, 3);
-          torsoYaw = dir * (-0.62 + 1.44 * ease);
-          torsoPitch = 0.12 - 0.06 * ease;
-          torsoRoll = -0.14 * Math.sin(u * Math.PI);
-          rArmY = dir * (-1.15 + 2.45 * ease);
-          rArmX = -0.36 - 0.34 * ease;
-          rArmZ = -0.25 - 0.58 * ease;
-          lArmY -= 0.28 * ease;
-          swordRotX = Math.PI * 0.58;
-          swordRotZ = -0.28 + 0.52 * ease;
+        // COMBO 2: RISING REVERSE BACKHAND SLASH (low-left coiled crouch -> explosive rising diagonal cut)
+        if (swingProgress < 0.18) {
+          const u = swingProgress / 0.18;
+          const ease = u * (2 - u);
+          bodyY -= 0.075 * ease;
+          bodyZ = -0.04 * ease;
+          torsoYaw = 0.74 * ease;
+          torsoPitch = 0.16 * ease;
+          torsoRoll = 0.12 * ease;
+          rArmY = 1.28 * ease;
+          rArmX = -0.18 * ease;
+          rArmZ = 0.32 * ease;
+          rElbowX = -0.84 * ease; // Tucked tight across chest
+          lArmX = -0.52 * ease;
+          lArmY = 0.35 * ease;
+          lElbowX = -0.22 * ease;
+          swordRotX = Math.PI * (0.42 + 0.14 * ease);
+          swordRotZ = -0.34 * ease;
+          lHipX = 0.22 * ease;
+          lKneeX = 0.46 * ease;
+          rHipX = -0.46 * ease;
+          rKneeX = 0.64 * ease;
+          bladeGlow = 0.32 * ease;
+        } else if (swingProgress < 0.48) {
+          const u = (swingProgress - 0.18) / 0.30;
+          const snap = 1 - Math.pow(1 - u, 3.6);
+          const rise = Math.sin(u * Math.PI);
+          bodyY += -0.075 * (1 - snap) + 0.068 * rise;
+          bodyZ = -0.04 + 0.20 * snap;
+          torsoYaw = 0.74 - 1.66 * snap;
+          torsoPitch = 0.16 - 0.26 * snap;
+          torsoRoll = 0.12 - 0.28 * snap;
+          rArmY = 1.28 - 2.66 * snap;
+          rArmX = -0.18 - 0.78 * snap;
+          rArmZ = 0.32 - 0.96 * snap;
+          rElbowX = -0.84 + 1.02 * snap; // Snap forearm straight outward
+          lArmX = -0.52 + 0.68 * snap;
+          lArmY = 0.35 - 0.64 * snap;
+          lElbowX = -0.22 * (1 - snap);
+          swordRotX = Math.PI * (0.56 + 0.08 * snap);
+          swordRotY = -0.22 * snap;
+          swordRotZ = -0.34 + 0.72 * snap;
+          lHipX = 0.22 + 0.24 * snap;
+          lKneeX = 0.46 - 0.20 * snap;
+          rHipX = -0.46 - 0.14 * snap;
+          rKneeX = 0.64 - 0.14 * rise;
+          bladeGlow = 0.85 * (0.4 + 0.6 * rise);
+          bladeGlint.visible = true;
+          bladeGlintMat.opacity = rise * 0.72;
+          bladeGlintMat.color.setHex(0xfff0c4);
+          bladeGlint.scale.set(1.1, 1.0, 1);
+        } else if (swingProgress < 0.62) {
+          // Crisp follow-through poise at high-right apex
+          const u = (swingProgress - 0.48) / 0.14;
+          const rebound = Math.sin(u * Math.PI) * 0.06;
+          bodyZ = 0.16;
+          torsoYaw = -0.92 - rebound;
+          torsoPitch = -0.10;
+          torsoRoll = -0.16;
+          rArmY = -1.38 - rebound;
+          rArmX = -0.96;
+          rArmZ = -0.64;
+          rElbowX = 0.18 - 0.10 * u;
+          lArmX = 0.16;
+          lArmY = -0.29;
+          swordRotX = Math.PI * 0.64;
+          swordRotY = -0.22;
+          swordRotZ = 0.38;
+          lHipX = 0.46;
+          lKneeX = 0.26;
+          rHipX = -0.60;
+          rKneeX = 0.56;
+          bladeGlow = 0.35 * (1 - u);
         } else {
-          const u = (swingProgress - 0.56) / 0.44;
-          const ease = 1 - u;
-          torsoYaw = dir * 0.82 * ease;
-          rArmY = dir * 1.30 * ease;
-          rArmX = -0.70 * ease;
-          rArmZ = -0.10 - 0.73 * ease;
-          swordRotX = Math.PI * (0.42 + 0.16 * ease);
-          swordRotZ = 0.24 * ease;
+          const u = (swingProgress - 0.62) / 0.38;
+          const ease = 1 - (u * u * (3 - 2 * u));
+          bodyZ = 0.16 * ease;
+          torsoYaw = -0.92 * ease;
+          torsoPitch = -0.10 * ease;
+          torsoRoll = -0.16 * ease;
+          rArmY = -1.38 * ease;
+          rArmX = -0.96 * ease;
+          rArmZ = -0.10 - 0.54 * ease;
+          rElbowX = 0.08 * ease - 0.06 * (1 - ease);
+          lArmX = lArmX * (1 - ease) + 0.16 * ease;
+          lArmY = lArmY * (1 - ease) - 0.29 * ease;
+          swordRotX = Math.PI * (0.42 + 0.22 * ease);
+          swordRotY = -0.22 * ease;
+          swordRotZ = 0.38 * ease;
+          lHipX = lHipX * (1 - stanceBlend) + (0.46 * ease) * stanceBlend;
+          lKneeX = lKneeX * (1 - stanceBlend) + (0.26 * ease) * stanceBlend;
+          rHipX = rHipX * (1 - stanceBlend) + (-0.60 * ease) * stanceBlend;
+          rKneeX = rKneeX * (1 - stanceBlend) + (0.56 * ease) * stanceBlend;
         }
 
-        if (swingProgress >= 0.14 && swingProgress <= 0.65) {
-          const u = (swingProgress - 0.14) / 0.51;
-          const alpha = Math.sin(u * Math.PI);
+        // Rising diagonal reverse crescent + lagged smear trail (ease-locked to blade velocity!)
+        if (swingProgress >= 0.18 && swingProgress <= 0.58) {
+          const u = (swingProgress - 0.18) / 0.40;
+          const arcEase = 1 - Math.pow(1 - u, 2.5);
+          const alpha = Math.pow(Math.sin(u * Math.PI), 0.72);
           slashArc.visible = true;
           slashEdge.visible = true;
-          slashArc.material.opacity = alpha * 0.68;
-          slashEdge.material.opacity = alpha * 0.62;
+          slashArc.material.opacity = alpha * 0.72;
+          slashEdge.material.opacity = alpha * 0.74;
           slashPivot.scale.set(-1, 1, 1);
-          slashPivot.rotation.set(0.14, 0.98 - u * 1.96, 0.34 - u * 0.30);
+          slashPivot.rotation.set(0.22 - arcEase * 0.34, 0.82 - arcEase * 1.78, 0.42 - arcEase * 0.44);
+
+          if (u > 0.08) {
+            const tu = clamp((u - 0.08) / 0.92, 0, 1);
+            const tEase = 1 - Math.pow(1 - tu, 2.2);
+            slashTrail.visible = true;
+            slashTrail.material.opacity = Math.sin(tu * Math.PI) * 0.42;
+            slashTrailPivot.scale.set(-1, 1, 1);
+            slashTrailPivot.rotation.set(0.22 - tEase * 0.34, 0.96 - tEase * 1.72, 0.42 - tEase * 0.44);
+          }
         }
       } else {
-        // COMBO 1: FOREHAND HORIZONTAL SWEEP (fast crisp right-to-left crescent arc)
+        // COMBO 1: FOREHAND DIAGONAL CUT (high-right coil -> whipping high-to-low diagonal slash)
         const dir = swingDir >= 0 ? 1 : -1;
-        if (swingProgress < 0.17) {
-          const u = swingProgress / 0.17;
-          torsoYaw = -dir * 0.56 * u;
-          rArmY = -dir * 1.02 * u;
-          rArmX = -0.45 * u;
-          rArmZ = -0.48 * u;
-          swordRotX = Math.PI * 0.48;
-        } else if (swingProgress < 0.56) {
-          const u = (swingProgress - 0.17) / 0.39;
-          const ease = 1 - Math.pow(1 - u, 3);
-          torsoYaw = dir * (-0.56 + 1.34 * ease);
-          torsoPitch = 0.10 * Math.sin(u * Math.PI);
-          rArmY = dir * (-1.02 + 2.28 * ease);
-          rArmX = -0.58;
-          rArmZ = -0.74;
-          lArmY += 0.20 * ease;
-          swordRotX = Math.PI * 0.54;
-          swordRotZ = dir * 0.24;
+        if (swingProgress < 0.19) {
+          const u = swingProgress / 0.19;
+          const ease = u * (2 - u);
+          bodyY -= 0.055 * ease;
+          bodyZ = -0.05 * ease;
+          torsoYaw = -dir * 0.68 * ease;
+          torsoPitch = -0.08 * ease;
+          torsoRoll = -dir * 0.10 * ease;
+          rArmY = -dir * 1.18 * ease;
+          rArmX = -0.96 * ease;
+          rArmZ = -0.58 * ease;
+          rElbowX = -0.78 * ease; // Cock forearm high behind shoulder
+          lArmX = -0.58 * ease;
+          lArmY = -0.22 * ease;
+          lElbowX = -0.26 * ease;
+          swordRotX = Math.PI * (0.42 - 0.08 * ease);
+          swordRotZ = -dir * 0.22 * ease;
+          // Athletic step-in stance
+          lHipX = -0.44 * ease;
+          lKneeX = 0.62 * ease;
+          rHipX = 0.26 * ease;
+          rKneeX = 0.42 * ease;
+          bladeGlow = 0.30 * ease;
+        } else if (swingProgress < 0.47) {
+          const u = (swingProgress - 0.19) / 0.28;
+          const snap = 1 - Math.pow(1 - u, 3.8);
+          const surge = Math.sin(u * Math.PI);
+          bodyY += -0.055 * (1 - snap) + 0.032 * surge;
+          bodyZ = -0.05 + 0.22 * snap;
+          torsoYaw = dir * (-0.68 + 1.58 * snap);
+          torsoPitch = -0.08 + 0.28 * snap;
+          torsoRoll = dir * (-0.10 + 0.24 * snap);
+          rArmY = dir * (-1.18 + 2.52 * snap);
+          rArmX = -0.96 + 1.18 * snap;
+          rArmZ = -0.58 - 0.20 * snap;
+          rElbowX = -0.78 + 0.98 * snap; // Whip forearm & wrist straight through cut!
+          lArmX = -0.58 + 0.72 * snap;
+          lArmY = -0.22 + 0.56 * snap;
+          lElbowX = -0.26 * (1 - snap);
+          swordRotX = Math.PI * (0.34 + 0.26 * snap);
+          swordRotY = dir * 0.20 * snap;
+          swordRotZ = dir * (-0.22 + 0.54 * snap);
+          lHipX = -0.44 - 0.16 * snap;
+          lKneeX = 0.62 + 0.08 * surge;
+          rHipX = 0.26 + 0.32 * snap;
+          rKneeX = 0.42 - 0.18 * snap;
+          bladeGlow = 0.80 * (0.4 + 0.6 * surge);
+          bladeGlint.visible = true;
+          bladeGlintMat.opacity = surge * 0.72;
+          bladeGlintMat.color.setHex(0xffeec2);
+          bladeGlint.scale.set(1.1, 1.0, 1);
+        } else if (swingProgress < 0.61) {
+          // Muscular follow-through hold with micro-rebound
+          const u = (swingProgress - 0.47) / 0.14;
+          const rebound = Math.sin(u * Math.PI) * 0.05;
+          bodyZ = 0.17;
+          torsoYaw = dir * (0.90 + rebound);
+          torsoPitch = 0.20;
+          torsoRoll = dir * 0.14;
+          rArmY = dir * (1.34 + rebound);
+          rArmX = 0.22;
+          rArmZ = -0.78;
+          rElbowX = 0.20 - 0.10 * u;
+          lArmX = 0.14;
+          lArmY = 0.34;
+          swordRotX = Math.PI * 0.60;
+          swordRotY = dir * 0.20;
+          swordRotZ = dir * 0.32;
+          lHipX = -0.60;
+          lKneeX = 0.66;
+          rHipX = 0.58;
+          rKneeX = 0.24;
+          bladeGlow = 0.32 * (1 - u);
         } else {
-          const u = (swingProgress - 0.56) / 0.44;
-          const ease = 1 - u;
-          torsoYaw = dir * 0.78 * ease;
-          rArmY = dir * 1.26 * ease;
-          rArmX = -0.58 * ease;
-          rArmZ = -0.10 - 0.64 * ease;
-          swordRotX = Math.PI * (0.42 + 0.12 * ease);
-          swordRotZ = dir * 0.24 * ease;
+          const u = (swingProgress - 0.61) / 0.39;
+          const ease = 1 - (u * u * (3 - 2 * u));
+          bodyZ = 0.17 * ease;
+          torsoYaw = dir * 0.90 * ease;
+          torsoPitch = 0.20 * ease;
+          torsoRoll = dir * 0.14 * ease;
+          rArmY = dir * 1.34 * ease;
+          rArmX = 0.22 * ease;
+          rArmZ = -0.10 - 0.68 * ease;
+          rElbowX = 0.10 * ease - 0.06 * (1 - ease);
+          lArmX = lArmX * (1 - ease) + 0.14 * ease;
+          lArmY = lArmY * (1 - ease) + 0.34 * ease;
+          swordRotX = Math.PI * (0.42 + 0.18 * ease);
+          swordRotY = dir * 0.20 * ease;
+          swordRotZ = dir * 0.32 * ease;
+          lHipX = lHipX * (1 - stanceBlend) + (-0.60 * ease) * stanceBlend;
+          lKneeX = lKneeX * (1 - stanceBlend) + (0.66 * ease) * stanceBlend;
+          rHipX = rHipX * (1 - stanceBlend) + (0.58 * ease) * stanceBlend;
+          rKneeX = rKneeX * (1 - stanceBlend) + (0.24 * ease) * stanceBlend;
         }
 
-        if (swingProgress >= 0.14 && swingProgress <= 0.65) {
-          const u = (swingProgress - 0.14) / 0.51;
-          const alpha = Math.sin(u * Math.PI);
+        // High-to-low diagonal forehand crescent + lagged smear trail (ease-locked to blade velocity!)
+        if (swingProgress >= 0.19 && swingProgress <= 0.59) {
+          const u = (swingProgress - 0.19) / 0.40;
+          const arcEase = 1 - Math.pow(1 - u, 2.5);
+          const alpha = Math.pow(Math.sin(u * Math.PI), 0.72);
           slashArc.visible = true;
           slashEdge.visible = true;
-          slashArc.material.opacity = alpha * 0.65;
-          slashEdge.material.opacity = alpha * 0.58;
+          slashArc.material.opacity = alpha * 0.72;
+          slashEdge.material.opacity = alpha * 0.74;
           slashPivot.scale.set(dir, 1, 1);
-          slashPivot.rotation.set(0, dir * (-0.94 + u * 1.88), dir * (-0.15 + u * 0.26));
+          slashPivot.rotation.set(-0.14 + arcEase * 0.32, dir * (-0.82 + arcEase * 1.78), dir * (-0.34 + arcEase * 0.52));
+
+          if (u > 0.08) {
+            const tu = clamp((u - 0.08) / 0.92, 0, 1);
+            const tEase = 1 - Math.pow(1 - tu, 2.2);
+            slashTrail.visible = true;
+            slashTrail.material.opacity = Math.sin(tu * Math.PI) * 0.42;
+            slashTrailPivot.scale.set(dir, 1, 1);
+            slashTrailPivot.rotation.set(-0.14 + tEase * 0.32, dir * (-0.96 + tEase * 1.72), dir * (-0.34 + tEase * 0.52));
+          }
         }
       }
+
+      // Eyes-on-target combat head stabilization: counter-rotate hood against torso torque!
+      headYaw = clamp(-torsoYaw * 0.74, -0.68, 0.68);
+      headPitch = clamp(-torsoPitch * 0.45 + 0.05, -0.35, 0.28);
     }
+
+    // Apply kinetic sword-edge glow (only when not currently overridden by damage flash)
+    if (hitTimer <= 0) {
+      if (bladeGlow > 0.01) {
+        steelEdgeMat.emissive.setHex(bladeGlowHex);
+        steelEdgeMat.emissiveIntensity = bladeGlow;
+      } else {
+        steelEdgeMat.emissive.setHex(0x000000);
+        steelEdgeMat.emissiveIntensity = 0;
+      }
+    }
+
+    // Apply articulated legs (walk or combat lunge stance)
+    leftLeg.hip.rotation.x = lHipX;
+    leftLeg.knee.rotation.x = lKneeX;
+    rightLeg.hip.rotation.x = rHipX;
+    rightLeg.knee.rotation.x = rKneeX;
 
     // 5. Distinct Potion Drinking Animation + Swirling Emerald-Gold Heal Rings
     if (potionTimer > 0) {
@@ -1098,9 +1413,10 @@ export function createHeroModel() {
       swordGroup.visible = false;
       hipFlask.visible = false;
 
-      rArmX = -1.48 * raise - 0.18 * gulp;
-      rArmY = 0.52 * raise;
-      rArmZ = 0.18 * raise;
+      rArmX = -1.28 * raise - 0.16 * gulp;
+      rArmY = 0.48 * raise;
+      rArmZ = 0.16 * raise;
+      rElbowX = -0.35 * raise - 0.18 * gulp;
       drinkPotionGroup.rotation.x = -1.15 * gulp;
       drinkPotionGroup.rotation.z = 0.45 * gulp;
       vialHalo.scale.setScalar(0.95 + Math.sin(time * 26) * 0.22);
@@ -1150,44 +1466,46 @@ export function createHeroModel() {
     const torsoYawVel = clamp((torsoYaw - prevTorsoYaw) / safeDt, -18, 18);
     prevTorsoYaw = torsoYaw;
 
+    const swingCloakLift = (swingProgress >= 0 && swingProgress <= 1) ? Math.sin(swingProgress * Math.PI) * 0.24 : 0;
     const flutter1 = Math.sin(time * 4.6 + walkPhase * 0.4) * (0.04 + 0.06 * strideAmp);
     const flutter2 = Math.sin(time * 6.4 - 1.1 + walkPhase * 0.5) * (0.05 + 0.09 * strideAmp);
     const flutter3 = Math.sin(time * 8.2 - 2.3 + walkPhase * 0.6) * (0.06 + 0.11 * strideAmp);
 
-    const targetP0 = 0.09 + strideAmp * 0.36 + Math.abs(strideSin) * 0.09 * strideAmp + flutter1;
-    const targetP1 = 0.06 + strideAmp * 0.28 + flutter2;
-    const targetP2 = 0.05 + strideAmp * 0.24 + flutter3;
+    const targetP0 = 0.09 + strideAmp * 0.36 + swingCloakLift + Math.abs(strideSin) * 0.09 * strideAmp + flutter1;
+    const targetP1 = 0.06 + strideAmp * 0.28 + swingCloakLift * 0.85 + flutter2;
+    const targetP2 = 0.05 + strideAmp * 0.24 + swingCloakLift * 0.72 + flutter3;
 
-    const whipSignal = clamp(-angularVel * 0.065 - torsoYawVel * 0.055, -0.78, 0.78);
+    const whipSignal = clamp(-angularVel * 0.065 - torsoYawVel * 0.068, -0.86, 0.86);
     const walkSway = moving ? strideCos * 0.09 * strideAmp : Math.sin(time * 2.0) * 0.025;
 
     cloakP0 = expLerp(cloakP0, targetP0, 14.0, safeDt);
     cloakP1 = expLerp(cloakP1, targetP1 + (cloakP0 - targetP0) * 0.35, 9.5, safeDt);
     cloakP2 = expLerp(cloakP2, targetP2 + (cloakP1 - targetP1) * 0.45, 6.8, safeDt);
 
-    cloakR0 = expLerp(cloakR0, whipSignal * 0.55 + walkSway, 13.0, safeDt);
-    cloakR1 = expLerp(cloakR1, whipSignal * 0.75 + cloakR0 * 0.45 + walkSway * 1.1, 8.8, safeDt);
-    cloakR2 = expLerp(cloakR2, whipSignal * 0.95 + cloakR1 * 0.55 + walkSway * 1.25, 6.0, safeDt);
+    cloakR0 = expLerp(cloakR0, whipSignal * 0.58 + walkSway, 13.0, safeDt);
+    cloakR1 = expLerp(cloakR1, whipSignal * 0.78 + cloakR0 * 0.45 + walkSway * 1.1, 8.8, safeDt);
+    cloakR2 = expLerp(cloakR2, whipSignal * 0.98 + cloakR1 * 0.55 + walkSway * 1.25, 6.0, safeDt);
 
-    cloakPivot.rotation.set(clamp(cloakP0, -0.1, 0.85), whipSignal * 0.16, clamp(cloakR0, -0.65, 0.65));
-    cloakMidPivot.rotation.set(clamp(cloakP1, -0.15, 0.75), whipSignal * 0.14, clamp(cloakR1, -0.75, 0.75));
-    cloakHemPivot.rotation.set(clamp(cloakP2, -0.20, 0.78), whipSignal * 0.18, clamp(cloakR2, -0.85, 0.85));
+    cloakPivot.rotation.set(clamp(cloakP0, -0.1, 0.88), whipSignal * 0.18, clamp(cloakR0, -0.70, 0.70));
+    cloakMidPivot.rotation.set(clamp(cloakP1, -0.15, 0.78), whipSignal * 0.16, clamp(cloakR1, -0.78, 0.78));
+    cloakHemPivot.rotation.set(clamp(cloakP2, -0.20, 0.82), whipSignal * 0.20, clamp(cloakR2, -0.88, 0.88));
 
     // Subtle grounded contact shadow tracking
-    const shadowScale = clamp(1.0 - bodyY * 0.42, 0.88, 1.08);
+    const shadowScale = clamp(1.0 - bodyY * 0.42, 0.86, 1.08);
     contactShadow.position.z = bodyZ * 0.75;
     contactShadow.scale.set(shadowScale, shadowScale, 1);
 
-    // Apply body, torso, head & arms
+    // Apply body, torso, head, shoulders, elbows & sword
     bodyPivot.position.set(0, bodyY, bodyZ);
     bodyPivot.scale.set(bodyScaleX, bodyScaleY, bodyScaleZ);
 
     torso.rotation.set(torsoPitch, torsoYaw, torsoRoll);
     headPivot.rotation.set(headPitch, headYaw, 0);
     leftArmPivot.rotation.set(lArmX, lArmY, lArmZ);
+    leftElbowPivot.rotation.x = lElbowX;
     rightArmPivot.rotation.set(rArmX, rArmY, rArmZ);
-    swordGroup.rotation.x = swordRotX;
-    swordGroup.rotation.z = swordRotZ;
+    rightElbowPivot.rotation.set(rElbowX, 0, rElbowZ);
+    swordGroup.rotation.set(swordRotX, swordRotY, swordRotZ);
 
     return flicker;
   }
@@ -1200,7 +1518,9 @@ export function createHeroModel() {
       torso,
       headPivot,
       leftArmPivot,
+      leftElbowPivot,
       rightArmPivot,
+      rightElbowPivot,
       cloakPivot,
       cloakMidPivot,
       cloakHemPivot,
@@ -1421,21 +1741,30 @@ export function createSkeletonModel() {
     eyeHalos.push(halo);
   }
 
-  // Left Arm (+X) with Iron-Rimmed Cracked Wooden Round Buckler
+  // Left Arm (+X) with Articulated Elbow & Iron-Rimmed Cracked Wooden Round Buckler
   const leftArm = new THREE.Group();
   leftArm.position.set(0.22, 0.21, 0);
   torso.add(leftArm);
 
-  const lArmBone = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.024, 0.36, 6), boneMat);
-  lArmBone.position.set(0.02, -0.14, 0.08);
-  lArmBone.rotation.x = -0.65;
-  leftArm.add(lArmBone);
+  const lUpperBone = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.024, 0.20, 6), boneMat);
+  lUpperBone.position.set(0.015, -0.09, 0.04);
+  lUpperBone.rotation.x = -0.42;
+  leftArm.add(lUpperBone);
+
+  const lElbow = new THREE.Group();
+  lElbow.position.set(0.025, -0.17, 0.09);
+  leftArm.add(lElbow);
+
+  const lForeBone = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.022, 0.19, 6), boneDarkMat);
+  lForeBone.position.set(0.01, -0.02, 0.075);
+  lForeBone.rotation.x = -1.05;
+  lElbow.add(lForeBone);
 
   const bucklerGroup = new THREE.Group();
-  bucklerGroup.position.set(0.075, -0.16, 0.245);
+  bucklerGroup.position.set(0.055, 0.01, 0.155);
   bucklerGroup.rotation.x = Math.PI * 0.45;
   bucklerGroup.rotation.z = -0.35;
-  leftArm.add(bucklerGroup);
+  lElbow.add(bucklerGroup);
 
   const bucklerWood = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.195, 0.042, 10), woodShieldMat);
   bucklerGroup.add(bucklerWood);
@@ -1456,20 +1785,29 @@ export function createSkeletonModel() {
   bucklerBoss.scale.set(1.0, 0.62, 1.0);
   bucklerGroup.add(bucklerBoss);
 
-  // Right Arm (-X) with Notched Rusted Sword
+  // Right Arm (-X) with Articulated Elbow & Notched Rusted Sword
   const rightArm = new THREE.Group();
   rightArm.position.set(-0.22, 0.21, 0);
   torso.add(rightArm);
 
-  const rArmBone = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.024, 0.36, 6), boneMat);
-  rArmBone.position.set(-0.02, -0.14, 0.08);
-  rArmBone.rotation.x = -0.65;
-  rightArm.add(rArmBone);
+  const rUpperBone = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.024, 0.20, 6), boneMat);
+  rUpperBone.position.set(-0.015, -0.09, 0.04);
+  rUpperBone.rotation.x = -0.42;
+  rightArm.add(rUpperBone);
+
+  const rElbow = new THREE.Group();
+  rElbow.position.set(-0.025, -0.17, 0.09);
+  rightArm.add(rElbow);
+
+  const rForeBone = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.022, 0.19, 6), boneDarkMat);
+  rForeBone.position.set(-0.005, -0.03, 0.07);
+  rForeBone.rotation.x = -1.05;
+  rElbow.add(rForeBone);
 
   const rustSword = new THREE.Group();
-  rustSword.position.set(-0.03, -0.22, 0.22);
+  rustSword.position.set(-0.005, -0.05, 0.13);
   rustSword.rotation.x = Math.PI * 0.42;
-  rightArm.add(rustSword);
+  rElbow.add(rustSword);
 
   const sPommel = new THREE.Mesh(new THREE.SphereGeometry(0.026, 5, 5), rustDarkMat);
   sPommel.position.y = -0.11;
@@ -1502,13 +1840,17 @@ export function createSkeletonModel() {
   sBladeTip.scale.set(1.0, 1.0, 0.32);
   rustSword.add(sBladeTip);
 
-  // Subtle strike smear arc for skeleton sword chop
+  // Dual-layer bone-amber strike smear arc for skeleton chop & cross-slash
   const skelSlashPivot = new THREE.Group();
-  skelSlashPivot.position.set(-0.08, 0.88, 0.12);
+  skelSlashPivot.position.set(-0.06, 0.88, 0.16);
   group.add(skelSlashPivot);
 
-  const skelSlashArc = createSlashArcMesh(0.75, 1.32, Math.PI * 0.62, 0xe8d8a8, 0x9c6b42, 0.48);
+  const skelSlashArc = createSlashArcMesh(0.72, 1.42, Math.PI * 0.68, 0xe8d8a8, 0x9c6b42, 0.56);
   skelSlashPivot.add(skelSlashArc);
+
+  const skelSlashEdge = createSlashArcMesh(1.30, 1.46, Math.PI * 0.62, 0xfff0c0, 0xd8ff55, 0.50);
+  skelSlashEdge.position.y = 0.018;
+  skelSlashPivot.add(skelSlashEdge);
 
   enableShadows(group, true, true);
   const flash = createFlashController(group);
@@ -1523,6 +1865,7 @@ export function createSkeletonModel() {
     const moving = !!state.moving;
     const attackState = state.attackState || 'none';
     const attackProgress = state.attackProgress ?? 0;
+    const attackVariant = state.attackVariant ?? 0; // 0 = Shield-Brace Overhead Chop, 1 = Wide Cross-Slash
     const hitTimer = state.hitTimer ?? 0;
 
     phase += dt * (moving ? 8.2 : 1.9);
@@ -1532,10 +1875,10 @@ export function createSkeletonModel() {
     const lKnee = moving ? Math.max(0, Math.sin(phase - 0.5)) * 0.72 : 0.08;
     const rKnee = moving ? Math.max(0, Math.sin(phase + Math.PI - 0.5)) * 0.72 : 0.08;
 
-    leftLeg.hip.rotation.x = stride - lKnee * 0.3;
-    leftLeg.knee.rotation.x = lKnee;
-    rightLeg.hip.rotation.x = -stride - rKnee * 0.3;
-    rightLeg.knee.rotation.x = rKnee;
+    let lHipX = stride - lKnee * 0.3;
+    let lKneeX = lKnee;
+    let rHipX = -stride - rKnee * 0.3;
+    let rKneeX = rKnee;
 
     let bodyY = moving ? Math.abs(Math.sin(phase)) * 0.055 + limp * 0.25 : 0;
     let bodyZ = 0;
@@ -1543,48 +1886,118 @@ export function createSkeletonModel() {
     let torsoRoll = moving ? Math.cos(phase) * 0.13 + Math.sin(time * 18) * 0.015 : Math.sin(time * 1.7) * 0.035;
     let torsoYaw = moving ? Math.sin(phase) * 0.14 : 0;
     let headPitch = moving ? Math.sin(phase * 2 + 0.4) * 0.08 : Math.sin(time * 2.4) * 0.04;
+    let headYaw = 0;
     let headRoll = Math.sin(time * 3.8 + phase * 0.25) * 0.10;
     let jawOpen = moving ? (Math.sin(phase * 2.0) * 0.5 + 0.5) * 0.14 : (Math.sin(time * 5.5) * 0.5 + 0.5) * 0.06;
 
-    leftArm.rotation.x = -0.22 + (moving ? -stride * 0.36 : Math.sin(time * 2.2) * 0.05);
-    leftArm.rotation.z = moving ? 0.08 : 0.04;
+    leftArm.rotation.set(-0.22 + (moving ? -stride * 0.36 : Math.sin(time * 2.2) * 0.05), 0, moving ? 0.08 : 0.04);
+    lElbow.rotation.set(0, 0, 0);
+    rElbow.rotation.set(0, 0, 0);
+    rustSword.rotation.set(Math.PI * 0.42, 0, 0);
 
     let eyeFlare = 0;
     skelSlashArc.visible = false;
+    skelSlashEdge.visible = false;
 
     if (attackState === 'telegraph') {
       const u = clamp(attackProgress, 0, 1);
-      const ease = 1 - Math.pow(1 - u, 2);
-      bodyY -= 0.07 * ease;
-      torsoPitch = -0.18 * ease;
-      torsoYaw = -0.52 * ease;
-      rightArm.rotation.x = -2.42 * ease;
-      rightArm.rotation.z = -0.44 * ease;
-      leftArm.rotation.x = -0.62 * ease;
-      headPitch = -0.16 * ease;
-      jawOpen = 0.32 * ease + Math.sin(time * 42) * 0.08 * ease;
-      eyeFlare = Math.pow(u, 1.35) * (0.75 + 0.25 * Math.sin(time * 44));
+      const ease = 1 - Math.pow(1 - u, 2.2);
+      const rattle = Math.sin(time * 54) * 0.06 * ease;
+      bodyY = -0.085 * ease;
+      bodyZ = -0.06 * ease;
+      // Plant feet into wide menacing guard stance
+      lHipX = -0.36 * ease;
+      lKneeX = 0.62 * ease;
+      rHipX = 0.24 * ease;
+      rKneeX = 0.48 * ease;
+
+      if (attackVariant === 1) {
+        // Variant 1: Wide Back-Coiled Cross-Slash Telegraph
+        torsoPitch = 0.06 * ease;
+        torsoYaw = -0.78 * ease;
+        torsoRoll = -0.14 * ease;
+        rightArm.rotation.set(-0.82 * ease + rattle, -0.72 * ease, -0.64 * ease);
+        rElbow.rotation.set(-0.76 * ease, 0, -0.18 * ease);
+        rustSword.rotation.set(Math.PI * 0.48, 0, -0.25 * ease);
+        // Raise wooden buckler defensively across chest
+        leftArm.rotation.set(-0.85 * ease, -0.45 * ease, 0.22 * ease);
+        lElbow.rotation.set(-0.42 * ease, 0, 0);
+      } else {
+        // Variant 0: Shield-Brace Overhead Bone-Cleaver Chop Telegraph
+        torsoPitch = -0.24 * ease;
+        torsoYaw = -0.48 * ease;
+        torsoRoll = -0.10 * ease;
+        rightArm.rotation.set(-2.55 * ease + rattle, -0.24 * ease, -0.36 * ease);
+        rElbow.rotation.set(-0.72 * ease, 0, 0);
+        rustSword.rotation.set(Math.PI * (0.42 - 0.18 * ease), 0, 0);
+        leftArm.rotation.set(-0.92 * ease, -0.52 * ease, 0.18 * ease);
+        lElbow.rotation.set(-0.48 * ease, 0, 0);
+      }
+
+      headPitch = -0.18 * ease;
+      headYaw = -torsoYaw * 0.65;
+      jawOpen = 0.36 * ease + Math.sin(time * 48) * 0.10 * ease;
+      eyeFlare = Math.pow(u, 1.25) * (0.78 + 0.22 * Math.sin(time * 44));
     } else if (attackState === 'strike') {
       const u = clamp(attackProgress, 0, 1);
-      const ease = 1 - Math.pow(1 - u, 3);
-      bodyZ = 0.14 * Math.sin(u * Math.PI);
-      torsoPitch = -0.18 + 0.58 * ease;
-      torsoYaw = -0.52 + 1.15 * ease;
-      rightArm.rotation.x = -2.42 + 3.25 * ease;
-      rightArm.rotation.z = -0.44 * (1 - ease);
-      leftArm.rotation.x = -0.62 * (1 - ease) + 0.25 * ease;
-      jawOpen = 0.26 * (1 - u);
-      eyeFlare = 0.85 * (1 - u);
+      const snap = 1 - Math.pow(1 - clamp(u / 0.58, 0, 1), 3.4);
+      const recov = u > 0.72 ? (u - 0.72) / 0.28 : 0;
+      const hold = 1 - recov * 0.55;
+      bodyZ = 0.20 * Math.sin(clamp(u / 0.78, 0, 1) * Math.PI);
+      bodyY = -0.085 * (1 - snap) + 0.04 * Math.sin(u * Math.PI);
+      lHipX = (-0.36 - 0.22 * snap) * hold;
+      lKneeX = (0.62 + 0.12 * snap) * hold;
+      rHipX = (0.24 + 0.38 * snap) * hold;
+      rKneeX = 0.48 * (1 - snap * 0.5) * hold;
 
-      if (u < 0.78) {
-        const alpha = Math.sin((u / 0.78) * Math.PI);
-        skelSlashArc.visible = true;
-        skelSlashArc.material.opacity = alpha * 0.52;
-        skelSlashPivot.rotation.set(-0.2 + u * 0.4, -0.6 + u * 1.3, 0.72);
+      if (attackVariant === 1) {
+        // Variant 1: Snappy Horizontal-Diagonal Cross-Slash Strike
+        torsoPitch = (0.06 + 0.24 * snap) * hold;
+        torsoYaw = (-0.78 + 1.64 * snap) * hold;
+        torsoRoll = (-0.14 + 0.32 * snap) * hold;
+        rightArm.rotation.set((-0.82 + 1.38 * snap) * hold, (-0.72 + 1.98 * snap) * hold, (-0.64 - 0.16 * snap) * hold);
+        rElbow.rotation.set((-0.76 + 0.94 * snap) * hold, 0, 0.18 * snap * hold);
+        rustSword.rotation.set(Math.PI * (0.48 + 0.14 * snap * hold), 0, 0.34 * snap * hold);
+        // Whip buckler open for torque
+        leftArm.rotation.set((-0.85 + 1.25 * snap) * hold, (-0.45 + 0.95 * snap) * hold, 0.32 * snap * hold);
+        lElbow.rotation.set(-0.42 * (1 - snap), 0, 0);
+
+        if (u < 0.76) {
+          const su = u / 0.76;
+          const alpha = Math.pow(Math.sin(su * Math.PI), 0.8);
+          skelSlashArc.visible = true;
+          skelSlashEdge.visible = true;
+          skelSlashArc.material.opacity = alpha * 0.62;
+          skelSlashEdge.material.opacity = alpha * 0.56;
+          skelSlashPivot.rotation.set(0.08, -1.02 + su * 2.08, -0.22 + su * 0.34);
+        }
+      } else {
+        // Variant 0: Crushing Overhead Diagonal Chop Strike
+        torsoPitch = (-0.24 + 0.72 * snap) * hold;
+        torsoYaw = (-0.48 + 1.16 * snap) * hold;
+        torsoRoll = (-0.10 + 0.26 * snap) * hold;
+        rightArm.rotation.set((-2.55 + 3.55 * snap) * hold, (-0.24 + 0.74 * snap) * hold, (-0.36 + 0.42 * snap) * hold);
+        rElbow.rotation.set((-0.72 + 0.92 * snap) * hold, 0, 0);
+        rustSword.rotation.set(Math.PI * (0.24 + 0.46 * snap * hold), 0, 0.22 * snap * hold);
+        leftArm.rotation.set((-0.92 + 1.32 * snap) * hold, (-0.52 + 0.82 * snap) * hold, 0.24 * snap * hold);
+        lElbow.rotation.set(-0.48 * (1 - snap), 0, 0);
+
+        if (u < 0.76) {
+          const su = u / 0.76;
+          const alpha = Math.pow(Math.sin(su * Math.PI), 0.8);
+          skelSlashArc.visible = true;
+          skelSlashEdge.visible = true;
+          skelSlashArc.material.opacity = alpha * 0.64;
+          skelSlashEdge.material.opacity = alpha * 0.58;
+          skelSlashPivot.rotation.set(-0.32 + su * 0.62, -0.74 + su * 1.56, 0.82 - su * 0.24);
+        }
       }
+
+      headYaw = -torsoYaw * 0.62;
+      jawOpen = 0.28 * (1 - u);
+      eyeFlare = 0.92 * (1 - u);
     } else {
-      rightArm.rotation.x = moving ? stride * 0.48 : -0.15;
-      rightArm.rotation.z = 0;
+      rightArm.rotation.set(moving ? stride * 0.48 : -0.15, 0, 0);
     }
 
     if (hitTimer > 0) {
@@ -1595,6 +2008,11 @@ export function createSkeletonModel() {
       jawOpen += 0.32 * h;
       bodyZ -= 0.12 * h;
     }
+
+    leftLeg.hip.rotation.x = lHipX;
+    leftLeg.knee.rotation.x = lKneeX;
+    rightLeg.hip.rotation.x = rHipX;
+    rightLeg.knee.rotation.x = rKneeX;
 
     eyeTmpCol.copy(eyeBaseCol).lerp(eyeFlareCol, clamp(eyeFlare, 0, 1));
     eyeMat.color.copy(eyeTmpCol);
@@ -1611,13 +2029,13 @@ export function createSkeletonModel() {
 
     bodyPivot.position.set(0, bodyY, bodyZ);
     torso.rotation.set(torsoPitch, torsoYaw, torsoRoll);
-    headPivot.rotation.set(headPitch, 0, headRoll);
+    headPivot.rotation.set(headPitch, headYaw, headRoll);
     jawPivot.rotation.x = jawOpen;
   }
 
   return {
     group,
-    parts: { bodyPivot, torso, headPivot, jawPivot, leftArm, rightArm },
+    parts: { bodyPivot, torso, headPivot, jawPivot, leftArm, lElbow, rightArm, rElbow },
     updateAnimation,
     triggerFlash: flash.trigger,
     dispose: () => disposeObjectTree(group),
@@ -1728,6 +2146,35 @@ export function createRatModel() {
   const nose = new THREE.Mesh(new THREE.SphereGeometry(0.033, 6, 5), skinTailMat);
   nose.position.set(0, 0, 0.185);
   snoutPivot.add(nose);
+
+  // Articulated snapping lower jaw with lower incisors for hiss-telegraph & mid-air snap bite
+  const lowerJawPivot = new THREE.Group();
+  lowerJawPivot.position.set(0, -0.042, 0.055);
+  headPivot.add(lowerJawPivot);
+
+  const lowerJaw = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.042, 0.14), skinTailMat);
+  lowerJaw.position.set(0, -0.015, 0.055);
+  lowerJawPivot.add(lowerJaw);
+
+  for (const side of [-1, 1]) {
+    const lowerTooth = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.048, 4), toothMat);
+    lowerTooth.position.set(side * 0.022, 0.016, 0.105);
+    lowerJawPivot.add(lowerTooth);
+  }
+
+  // Dual crimson-ivory fang/claw pounce slash VFX at snout strike point
+  const biteSlashGroup = new THREE.Group();
+  biteSlashGroup.position.set(0, 0.34, 0.56);
+  biteSlashGroup.visible = false;
+  group.add(biteSlashGroup);
+
+  const biteArcA = createSlashArcMesh(0.24, 0.62, Math.PI * 0.58, 0xffd8c4, 0xff3b22, 0.72);
+  biteArcA.rotation.z = 0.62;
+  biteSlashGroup.add(biteArcA);
+
+  const biteArcB = createSlashArcMesh(0.24, 0.62, Math.PI * 0.58, 0xffd8c4, 0xff3b22, 0.72);
+  biteArcB.rotation.z = -0.62;
+  biteSlashGroup.add(biteArcB);
 
   const earPivots = [];
   const eyeMeshes = [];
@@ -1886,41 +2333,97 @@ export function createRatModel() {
     let pitch = moving ? Math.sin(phase) * 0.10 : 0;
     let sx = 1, sy = 1, sz = 1;
     let eyeFlare = 0;
+    let jawAngle = 0.04;
+    biteSlashGroup.visible = false;
+    biteArcA.visible = false;
+    biteArcB.visible = false;
 
     if (attackState === 'telegraph') {
       const u = clamp(attackProgress, 0, 1);
-      const ease = u * (2 - u);
-      lungeZ = -0.22 * ease;
-      lungeY = -0.06 * ease;
-      pitch = -0.26 * ease;
-      sx = 1 + 0.22 * ease;
-      sy = 1 - 0.26 * ease;
-      sz = 1 - 0.24 * ease;
-      frontBody.rotation.x = -0.24 * ease;
-      haunchPivot.rotation.x = 0.28 * ease;
-      headPivot.rotation.x = -0.28 * ease;
-      earPivots[0].rotation.x = -0.45 * ease;
-      earPivots[1].rotation.x = -0.45 * ease;
+      const ease = 1 - Math.pow(1 - u, 2);
+      const hiss = Math.sin(time * 48) * 0.06 * ease;
+      // Predatory coil: haunches dug low, spine arched taut, front paws scraping, fanged maw wide open
+      lungeZ = -0.28 * ease;
+      lungeY = -0.075 * ease;
+      pitch = -0.32 * ease;
+      sx = 1 + 0.25 * ease;
+      sy = 1 - 0.30 * ease;
+      sz = 1 - 0.28 * ease;
+      frontBody.rotation.x = -0.32 * ease;
+      haunchPivot.rotation.x = 0.36 * ease;
+      headPivot.rotation.x = -0.34 * ease + hiss;
+      jawAngle = 0.62 * ease + Math.abs(hiss) * 1.4;
+      legs[0].rotation.x = -0.65 * ease + Math.sin(time * 36) * 0.28 * ease;
+      legs[1].rotation.x = -0.65 * ease - Math.sin(time * 36) * 0.28 * ease;
+      legs[2].rotation.x = 0.58 * ease;
+      legs[3].rotation.x = 0.58 * ease;
+      earPivots[0].rotation.x = -0.55 * ease;
+      earPivots[1].rotation.x = -0.55 * ease;
       eyeFlare = ease;
     } else if (attackState === 'strike') {
       const u = clamp(attackProgress, 0, 1);
-      const leap = Math.sin(u * Math.PI);
-      lungeZ = 0.48 * leap;
-      lungeY = 0.20 * leap;
-      pitch = 0.24 * leap;
-      sx = 1 - 0.16 * leap;
-      sy = 1 - 0.10 * leap;
-      sz = 1 + 0.34 * leap;
-      headPivot.rotation.x = 0.30 * leap;
-      snoutPivot.rotation.x = 0.25 * Math.sin(u * Math.PI * 2);
-      earPivots[0].rotation.x = -0.3 * leap;
-      earPivots[1].rotation.x = -0.3 * leap;
+      if (u < 0.78) {
+        // Ballistic fangs-first predatory pounce + mid-air snap-bite chomp!
+        const p = u / 0.78;
+        const leap = Math.sin(p * Math.PI);
+        lungeZ = -0.28 * (1 - p) + 0.62 * Math.sin(Math.min(1, p * 1.15) * Math.PI * 0.5);
+        lungeY = 0.34 * leap;
+        pitch = (0.38 - p * 0.72) * leap; // Nose-up launch -> nose-down dive!
+        sx = 1 - 0.20 * leap;
+        sy = 1 - 0.10 * leap;
+        sz = 1 + 0.42 * leap;
+        frontBody.rotation.x = 0.18 * leap;
+        haunchPivot.rotation.x = -0.22 * leap;
+        headPivot.rotation.x = 0.26 * leap;
+        // Front paws rake forward, rear legs kick straight back!
+        legs[0].rotation.x = -1.12 * leap;
+        legs[1].rotation.x = -1.04 * leap;
+        legs[2].rotation.x = 1.15 * leap;
+        legs[3].rotation.x = 1.10 * leap;
+        // Tail streams straight behind during leap
+        for (let i = 0; i < tailSegments.length; i++) {
+          tailSegments[i].rotation.y *= 0.25;
+          tailSegments[i].rotation.x = 0.08 * leap;
+        }
+        // Wide open maw snapping shut at p = 0.48!
+        jawAngle = p < 0.45 ? 0.68 * (1 - p * 0.3) : Math.max(0, 0.58 * (1 - (p - 0.45) / 0.16));
+        snoutPivot.rotation.x = p > 0.42 && p < 0.62 ? 0.32 * Math.sin(((p - 0.42) / 0.20) * Math.PI) : 0;
+        earPivots[0].rotation.x = -0.4 * leap;
+        earPivots[1].rotation.x = -0.4 * leap;
+
+        if (p >= 0.26 && p <= 0.76) {
+          const bu = (p - 0.26) / 0.50;
+          const alpha = Math.sin(bu * Math.PI);
+          biteSlashGroup.visible = true;
+          biteArcA.visible = true;
+          biteArcB.visible = true;
+          biteSlashGroup.position.set(0, 0.28 + lungeY * 0.75, 0.48 + lungeZ * 0.85);
+          biteSlashGroup.scale.setScalar(0.75 + bu * 0.45);
+          biteArcA.material.opacity = alpha * 0.76;
+          biteArcB.material.opacity = alpha * 0.76;
+          biteArcA.rotation.y = -0.4 + bu * 0.8;
+          biteArcB.rotation.y = 0.4 - bu * 0.8;
+        }
+      } else {
+        // Cushioned landing squash & settle
+        const lp = (u - 0.78) / 0.22;
+        const sq = Math.sin(lp * Math.PI);
+        lungeZ = 0.34 * (1 - lp);
+        lungeY = 0;
+        pitch = 0.08 * (1 - lp);
+        sx = 1 + 0.22 * sq;
+        sy = 1 - 0.24 * sq;
+        sz = 1 + 0.16 * sq;
+        jawAngle = 0.05;
+      }
       eyeFlare = 1 - u;
     } else {
       headPivot.rotation.x = Math.sin(time * 5.2) * 0.06;
       earPivots[0].rotation.x = 0;
       earPivots[1].rotation.x = 0;
     }
+
+    lowerJawPivot.rotation.x = jawAngle;
 
     if (hitTimer > 0) {
       const h = clamp(hitTimer / 0.2, 0, 1);
@@ -2120,12 +2623,29 @@ export function createSlimeModel() {
     eyeMeshes.push(eye);
   }
 
+  // Acid-lime impact splash ring for Slime catapult body-slam
+  const acidRingMat = makeGlowMat(0x9cf03c, {
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const acidSplashRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.72, 24), acidRingMat);
+  acidSplashRing.rotation.x = -Math.PI * 0.5;
+  acidSplashRing.position.set(0, 0.036, 0);
+  acidSplashRing.userData.noShadow = true;
+  acidSplashRing.userData.noFlash = true;
+  acidSplashRing.visible = false;
+  group.add(acidSplashRing);
+
   enableShadows(group, true, true);
   const flash = createFlashController(group);
 
   let hopPhase = Math.random() * 6.28;
   let wasAirborne = false;
   let landImpact = 0;
+  let slamRingTimer = 0;
   // Viscous delayed internal lag state for core, skull, bubbles & eyes
   let coreLagY = 0;
   let coreLagZ = 0;
@@ -2141,7 +2661,16 @@ export function createSlimeModel() {
 
     hopPhase += safeDt * (moving ? 7.6 : 2.7);
     if (landImpact > 0) {
-      landImpact = Math.max(0, landImpact - safeDt * 3.2);
+      landImpact = Math.max(0, landImpact - safeDt * 3.0);
+    }
+    if (slamRingTimer > 0) {
+      slamRingTimer = Math.max(0, slamRingTimer - safeDt);
+      const ru = 1 - slamRingTimer / 0.34;
+      acidSplashRing.visible = true;
+      acidSplashRing.scale.setScalar(0.65 + ru * 1.45);
+      acidRingMat.opacity = (1 - ru) * (1 - ru) * 0.64;
+    } else {
+      acidSplashRing.visible = false;
     }
 
     let sx = 1;
@@ -2149,30 +2678,50 @@ export function createSlimeModel() {
     let sz = 1;
     let py = 0;
     let pz = 0;
+    let pitch = 0;
     let landed = false;
 
     if (attackState === 'telegraph') {
       const u = clamp(attackProgress, 0, 1);
-      const quiver = Math.sin(time * 34) * 0.045 * u;
-      sx = 1 + 0.38 * u + quiver;
-      sz = 1 + 0.28 * u - quiver;
-      sy = 1 - 0.42 * u;
-      pz = -0.14 * u;
+      const ease = 1 - Math.pow(1 - u, 1.8);
+      const quiver = Math.sin(time * 38) * 0.055 * ease;
+      // Deep elastic suction-compression coiling backward before catapulting!
+      sx = 1 + 0.44 * ease + quiver;
+      sz = 1 + 0.34 * ease - quiver;
+      sy = 1 - 0.48 * ease;
+      pz = -0.20 * ease;
+      pitch = -0.18 * ease;
       wasAirborne = false;
     } else if (attackState === 'strike') {
       const u = clamp(attackProgress, 0, 1);
-      const leap = Math.sin(u * Math.PI);
-      sx = 1 - 0.26 * leap;
-      sz = 1 + 0.38 * leap;
-      sy = 1 + 0.30 * leap;
-      py = 0.26 * leap;
-      pz = 0.46 * leap;
-      if (wasAirborne && u > 0.85) {
-        landed = true;
-        landImpact = 1.0;
-        wasAirborne = false;
-      } else if (u <= 0.85) {
+      if (u < 0.72) {
+        // High parabolic catapult lunge, elongating & pitching along its flight arc!
+        const p = u / 0.72;
+        const leap = Math.sin(p * Math.PI);
+        sx = 1 - 0.28 * leap;
+        sz = 1 + 0.44 * leap;
+        sy = 1 + 0.42 * leap;
+        py = 0.46 * leap;
+        pz = -0.20 * (1 - p) + 0.56 * Math.sin(Math.min(1, p * 1.1) * Math.PI * 0.5);
+        pitch = (0.34 - p * 0.68) * leap;
         wasAirborne = true;
+      } else {
+        // Heavy gelatinous body-slam pancake squash + acid ring splash!
+        if (wasAirborne) {
+          landed = true;
+          landImpact = 1.35;
+          slamRingTimer = 0.34;
+          acidSplashRing.position.z = 0.42;
+          wasAirborne = false;
+        }
+        const lp = (u - 0.72) / 0.28;
+        const slamSq = Math.sin(lp * Math.PI);
+        sx = 1 + 0.42 * slamSq;
+        sz = 1 + 0.42 * slamSq;
+        sy = 1 - 0.44 * slamSq;
+        py = 0;
+        pz = 0.46 * (1 - lp);
+        pitch = 0.08 * (1 - lp);
       }
     } else if (moving) {
       const wave = Math.sin(hopPhase);
@@ -2232,8 +2781,10 @@ export function createSlimeModel() {
       clamp(0.27 + Math.sin(time * 4.2) * 0.035 + coreLagY, 0.15, 0.42),
       -0.02 + coreLagZ
     );
+    const chargeBoost = attackState === 'telegraph' ? attackProgress * 0.38 : 0;
     coreAura.position.copy(core.position);
-    coreAura.scale.setScalar(0.95 + Math.sin(time * 5.2) * 0.10);
+    coreAura.scale.setScalar(0.95 + Math.sin(time * 5.2) * 0.10 + chargeBoost);
+    coreAuraMat.opacity = 0.26 + chargeBoost * 0.55;
 
     // Trapped ivory skull drifts & gently rocks inside the ooze
     trappedSkull.position.set(
@@ -2263,19 +2814,20 @@ export function createSlimeModel() {
     }
 
     eyeGroup.position.set(0, clamp(eyeLagY, -0.07, 0.08), coreLagZ * 0.45);
-    const eyeBoost = attackState === 'telegraph' ? 1 + attackProgress * 0.35 : 1;
+    const eyeBoost = attackState === 'telegraph' ? 1 + attackProgress * 0.42 : 1;
     for (let i = 0; i < eyeMeshes.length; i++) {
       eyeMeshes[i].scale.setScalar(eyeBoost);
     }
 
     // Grounded contact shadow scales dynamically with slime jump height & horizontal squash!
-    const heightScale = clamp(1.0 - py * 1.45, 0.46, 1.0);
+    const heightScale = clamp(1.0 - py * 1.35, 0.42, 1.0);
     contactShadow.position.z = pz * 0.92;
     contactShadow.scale.set(sx * heightScale, sz * heightScale, 1);
     contactShadow.material.opacity = 0.56 * heightScale * clamp(0.88 + (sx - 1) * 0.32, 0.68, 1.05);
 
     squashPivot.scale.set(sx, sy, sz);
     squashPivot.position.set(0, py, pz);
+    squashPivot.rotation.x = pitch;
 
     return { landed };
   }
@@ -2647,7 +3199,7 @@ export function createBossModel() {
     eyeHalos.push(eyeHalo);
   }
 
-  // Left Arm (+X) — Armored Clawed Gauntlet with Bronze Trim
+  // Left Arm (+X) — Articulated Shoulder + Elbow with Armored Clawed Gauntlet
   const leftArm = new THREE.Group();
   leftArm.position.set(0.48, 0.28, 0);
   torso.add(leftArm);
@@ -2657,17 +3209,21 @@ export function createBossModel() {
   lUpper.rotation.x = -0.35;
   leftArm.add(lUpper);
 
+  const lElbow = new THREE.Group();
+  lElbow.position.set(0.055, -0.36, 0.13);
+  leftArm.add(lElbow);
+
   const lGauntlet = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.43, 0.23), armorMat);
-  lGauntlet.position.set(0.06, -0.46, 0.22);
+  lGauntlet.position.set(0.005, -0.10, 0.09);
   lGauntlet.rotation.x = -0.75;
-  leftArm.add(lGauntlet);
+  lElbow.add(lGauntlet);
 
   const lCuffTrim = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.05, 0.245), bronzeTrimMat);
-  lCuffTrim.position.set(0.06, -0.34, 0.14);
+  lCuffTrim.position.set(0.005, 0.02, 0.01);
   lCuffTrim.rotation.x = -0.75;
-  leftArm.add(lCuffTrim);
+  lElbow.add(lCuffTrim);
 
-  // Right Arm (-X) — Colossal Notched Rune-Etched Greatsword
+  // Right Arm (-X) — Articulated Shoulder + Elbow with Colossal Notched Rune-Etched Greatsword
   const rightArm = new THREE.Group();
   rightArm.position.set(-0.48, 0.28, 0);
   torso.add(rightArm);
@@ -2677,20 +3233,24 @@ export function createBossModel() {
   rUpper.rotation.x = -0.35;
   rightArm.add(rUpper);
 
+  const rElbow = new THREE.Group();
+  rElbow.position.set(-0.055, -0.36, 0.13);
+  rightArm.add(rElbow);
+
   const rGauntlet = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.43, 0.23), armorMat);
-  rGauntlet.position.set(-0.06, -0.46, 0.22);
+  rGauntlet.position.set(-0.005, -0.10, 0.09);
   rGauntlet.rotation.x = -0.85;
-  rightArm.add(rGauntlet);
+  rElbow.add(rGauntlet);
 
   const rCuffTrim = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.05, 0.245), bronzeTrimMat);
-  rCuffTrim.position.set(-0.06, -0.34, 0.14);
+  rCuffTrim.position.set(-0.005, 0.02, 0.01);
   rCuffTrim.rotation.x = -0.85;
-  rightArm.add(rCuffTrim);
+  rElbow.add(rCuffTrim);
 
   const cleaverGroup = new THREE.Group();
-  cleaverGroup.position.set(-0.06, -0.56, 0.36);
+  cleaverGroup.position.set(-0.005, -0.20, 0.23);
   cleaverGroup.rotation.x = Math.PI * 0.44;
-  rightArm.add(cleaverGroup);
+  rElbow.add(cleaverGroup);
 
   // Heavy bronze pommel & two-handed iron-wrapped hilt
   const gsPommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.078, 0), bronzeTrimMat);
@@ -2825,6 +3385,30 @@ export function createBossModel() {
   slamWave.userData.noFlash = true;
   slamRingGroup.add(slamWave);
 
+  // Spinning inner runic sigil spokes inside the ground-slam warning ring
+  const slamRunePivot = new THREE.Group();
+  slamRunePivot.position.y = 0.024;
+  slamRingGroup.add(slamRunePivot);
+
+  const slamRuneMat = makeGlowMat(0xff9030, {
+    transparent: true,
+    opacity: 0.65,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const spoke = new THREE.Mesh(new THREE.PlaneGeometry(0.055, 0.88), slamRuneMat);
+    spoke.rotation.x = -Math.PI * 0.5;
+    spoke.rotation.z = a;
+    spoke.position.set(Math.sin(a) * 0.44, 0, Math.cos(a) * 0.44);
+    spoke.renderOrder = 1;
+    spoke.userData.noShadow = true;
+    spoke.userData.noFlash = true;
+    slamRunePivot.add(spoke);
+  }
+
   enableShadows(group, true, true);
   const flash = createFlashController(group);
 
@@ -2848,7 +3432,7 @@ export function createBossModel() {
     const safeDt = Math.min(0.05, Math.max(0.0001, dt || 0.016));
     const moving = !!state.moving;
     const attackState = state.attackState || 'none';
-    const attackKind = state.attackKind || 'cleave'; // 'cleave' | 'slam'
+    const attackKind = state.attackKind || 'cleave'; // 'cleave' | 'backhand' | 'slam'
     const attackProgress = state.attackProgress ?? 0;
     const hitTimer = state.hitTimer ?? 0;
     const slamRadius = state.slamRadius ?? 2.85;
@@ -2878,17 +3462,25 @@ export function createBossModel() {
     const lKnee = moving ? Math.max(0, Math.sin(stompPhase - 0.5)) * 0.55 : 0.04;
     const rKnee = moving ? Math.max(0, Math.sin(stompPhase + Math.PI - 0.5)) * 0.55 : 0.04;
 
-    leftLeg.hip.rotation.x = stride - lKnee * 0.25;
-    leftLeg.knee.rotation.x = lKnee;
-    rightLeg.hip.rotation.x = -stride - rKnee * 0.25;
-    rightLeg.knee.rotation.x = rKnee;
+    let lHipX = stride - lKnee * 0.25;
+    let lKneeX = lKnee;
+    let rHipX = -stride - rKnee * 0.25;
+    let rKneeX = rKnee;
 
     let bodyY = moving ? Math.abs(Math.sin(stompPhase)) * 0.088 : Math.sin(time * 2.0) * 0.025;
-    bodyPivot.rotation.z = moving ? Math.cos(stompPhase) * 0.055 : 0;
+    let bodyZ = 0;
+    let headPitch = 0;
+    let headYaw = 0;
+    let capeLift = (moving ? 0.26 : 0.09) + Math.sin(time * 2.8) * 0.06;
+    let capeHemLift = (moving ? 0.18 : 0.06) + Math.sin(time * 3.6 - 0.8) * 0.08;
+    let capeRoll = 0;
 
-    // Cascading heavy tattered royal war mantle
-    capePivot.rotation.x = (moving ? 0.26 : 0.09) + Math.sin(time * 2.8) * 0.06;
-    capeHemPivot.rotation.x = (moving ? 0.18 : 0.06) + Math.sin(time * 3.6 - 0.8) * 0.08;
+    bodyPivot.rotation.z = moving ? Math.cos(stompPhase) * 0.055 : 0;
+    lElbow.rotation.set(0, 0, 0);
+    rElbow.rotation.set(0, 0, 0);
+    cleaverGroup.rotation.set(Math.PI * 0.44, 0, 0);
+    cleavePivot.scale.set(1, 1, 1);
+    cleavePivot.rotation.set(0, 0, 0);
 
     cleaveArc.visible = false;
     cleaveRim.visible = false;
@@ -2898,110 +3490,245 @@ export function createBossModel() {
 
     if (attackState === 'telegraph') {
       const u = clamp(attackProgress, 0, 1);
-      const ease = u * (2 - u);
-      eyeScale = 1.0 + 0.55 * ease;
-      eyeHaloOpacity = 0.55 + 0.35 * ease;
+      const ease = 1 - Math.pow(1 - u, 2.2);
+      eyeScale = 1.0 + 0.60 * ease;
+      eyeHaloOpacity = 0.55 + 0.38 * ease;
 
       if (attackKind === 'slam') {
-        // CRYPT GROUND-SLAM TELEGRAPH: raises rune greatsword straight overhead + warning ring
-        bodyY -= 0.06 * ease;
-        torso.rotation.y = -0.18 * ease;
-        torso.rotation.x = -0.26 * ease;
-        rightArm.rotation.x = -2.62 * ease;
-        rightArm.rotation.z = -0.14 * ease;
-        leftArm.rotation.x = -2.10 * ease;
-        leftArm.rotation.z = 0.24 * ease;
-        cleaverGroup.rotation.x = Math.PI * (0.44 - 0.16 * ease);
+        // CATACLYSMIC CRYPT GROUND-SLAM TELEGRAPH: deep crouch + two-handed overhead greatsword hoist + spinning runic ring
+        bodyY = -0.14 * ease;
+        bodyZ = -0.12 * ease;
+        lHipX = -0.40 * ease;
+        lKneeX = 0.64 * ease;
+        rHipX = -0.34 * ease;
+        rKneeX = 0.58 * ease;
+        torso.rotation.set(-0.34 * ease, -0.14 * ease, 0);
+        headPitch = -0.32 * ease; // Horned skull tilted back roaring!
+        rightArm.rotation.set(-2.68 * ease, -0.14 * ease, -0.12 * ease);
+        rElbow.rotation.set(-0.62 * ease, 0, 0);
+        leftArm.rotation.set(-2.45 * ease, 0.22 * ease, 0.18 * ease);
+        lElbow.rotation.set(-0.68 * ease, 0, 0);
+        cleaverGroup.rotation.set(Math.PI * (0.44 - 0.24 * ease), 0, 0);
+        capeLift = 0.36 * ease + Math.sin(time * 24) * 0.05;
+        capeHemLift = 0.28 * ease;
 
         runeEdgeMat.color.setHex(Math.sin(time * 42) > 0 ? 0xfff4a8 : 0xff5a18);
-        bossEyeMat.color.setHex(0xffb844);
+        bossEyeMat.color.setHex(0xffc248);
 
         slamRingGroup.visible = true;
         const pulse = 0.85 + 0.15 * Math.sin(time * 34);
         slamOuter.scale.setScalar(slamRadius);
         slamFill.scale.setScalar(slamRadius * (0.28 + 0.72 * ease));
         slamWave.scale.setScalar(slamRadius * Math.max(0.15, u));
+        slamRunePivot.scale.setScalar(slamRadius * (0.35 + 0.65 * ease));
+        slamRunePivot.rotation.y = time * (2.2 + u * 4.5);
+        slamRuneMat.opacity = (0.28 + 0.50 * u) * pulse;
         slamFillMat.opacity = (0.14 + 0.24 * u) * pulse;
         slamOuterMat.opacity = (0.55 + 0.38 * u) * pulse;
         slamWaveMat.opacity = (0.85 - 0.18 * u) * pulse;
         slamOuterMat.color.setHex(u > 0.72 ? 0xffaa38 : 0xff4818);
+      } else if (attackKind === 'backhand') {
+        // REVERSE MOLTEN SWEEP TELEGRAPH: coils low across left hip for rising backhand uppercut
+        bodyY = -0.12 * ease;
+        bodyZ = -0.08 * ease;
+        lHipX = 0.24 * ease;
+        lKneeX = 0.44 * ease;
+        rHipX = -0.44 * ease;
+        rKneeX = 0.66 * ease;
+        torso.rotation.set(0.16 * ease, 0.90 * ease, 0.14 * ease);
+        headYaw = -0.62 * ease;
+        rightArm.rotation.set(-0.34 * ease, 1.08 * ease, 0.36 * ease);
+        rElbow.rotation.set(-0.82 * ease, 0, 0);
+        leftArm.rotation.set(-0.72 * ease, 0.44 * ease, 0.28 * ease);
+        lElbow.rotation.set(-0.48 * ease, 0, 0);
+        cleaverGroup.rotation.set(Math.PI * 0.56, 0, -0.34 * ease);
+        capeRoll = -0.36 * ease;
+        runeEdgeMat.color.setHex(Math.sin(time * 38) > 0 ? 0xffee9c : 0xff6a1a);
+        bossEyeMat.color.setHex(0xff9c30);
       } else {
-        // FURNACE CLEAVE TELEGRAPH: raises colossal rune greatsword wide with blazing molten glow
-        torso.rotation.y = -0.82 * ease;
-        torso.rotation.x = -0.20 * ease;
-        rightArm.rotation.x = -2.30 * ease;
-        rightArm.rotation.z = -0.62 * ease;
-        leftArm.rotation.x = -0.65 * ease;
-        leftArm.rotation.z = 0.16 * ease;
-        cleaverGroup.rotation.x = Math.PI * 0.44;
+        // FURNACE CLEAVE TELEGRAPH: plants front sabaton, coils wide right with blazing molten runes
+        bodyY = -0.09 * ease;
+        bodyZ = -0.10 * ease;
+        lHipX = -0.44 * ease;
+        lKneeX = 0.62 * ease;
+        rHipX = 0.28 * ease;
+        rKneeX = 0.42 * ease;
+        torso.rotation.set(-0.22 * ease, -0.94 * ease, -0.12 * ease);
+        headYaw = 0.64 * ease;
+        rightArm.rotation.set(-1.92 * ease, -0.58 * ease, -0.70 * ease);
+        rElbow.rotation.set(-0.78 * ease, 0, -0.16 * ease);
+        leftArm.rotation.set(-0.78 * ease, -0.34 * ease, 0.22 * ease);
+        lElbow.rotation.set(-0.44 * ease, 0, 0);
+        cleaverGroup.rotation.set(Math.PI * 0.38, 0, -0.22 * ease);
+        capeRoll = 0.38 * ease;
 
         runeEdgeMat.color.setHex(Math.sin(time * 38) > 0 ? 0xffee9c : 0xff6a1a);
         bossEyeMat.color.setHex(0xff9428);
       }
     } else if (attackState === 'strike') {
       const u = clamp(attackProgress, 0, 1);
-      const ease = 1 - Math.pow(1 - u, 3);
-      eyeScale = 1.32 - 0.28 * u;
-      eyeHaloOpacity = 0.80 * (1 - u * 0.45);
+      const snap = 1 - Math.pow(1 - clamp(u / 0.52, 0, 1), 3.4);
+      const recov = u > 0.74 ? (u - 0.74) / 0.26 : 0;
+      const hold = 1 - recov * 0.48;
+      eyeScale = 1.38 - 0.32 * u;
+      eyeHaloOpacity = 0.84 * (1 - u * 0.45);
 
       if (attackKind === 'slam') {
-        // CRYPT GROUND-SLAM IMPACT: crushes greatsword straight down into flagstones!
-        const slamCurve = clamp(u / 0.32, 0, 1);
-        const slamEase = 1 - Math.pow(1 - slamCurve, 3);
-        bodyY = -0.14 * slamEase * (1 - Math.max(0, u - 0.5) * 1.4);
-        torso.rotation.y = -0.18 + 0.30 * slamEase;
-        torso.rotation.x = -0.26 + 0.78 * slamEase;
-        rightArm.rotation.x = -2.62 + 3.45 * slamEase;
-        rightArm.rotation.z = -0.14 * (1 - slamEase);
-        leftArm.rotation.x = -2.10 + 2.55 * slamEase;
-        leftArm.rotation.z = 0.24 * (1 - slamEase);
-        cleaverGroup.rotation.x = Math.PI * (0.28 + 0.36 * slamEase);
+        // CATACLYSMIC GROUND-SLAM: vaulting plunge -> blade buried in molten flagstones -> heavy wrench pull-up!
+        if (u < 0.28) {
+          const p = u / 0.28;
+          const plunge = p * p;
+          const hop = Math.sin(p * Math.PI);
+          bodyY = -0.14 * (1 - p) + 0.26 * hop - 0.22 * plunge;
+          bodyZ = -0.12 + 0.38 * p;
+          torso.rotation.set(-0.34 + 0.96 * plunge, -0.14 + 0.22 * plunge, 0);
+          headPitch = -0.32 + 0.54 * plunge;
+          rightArm.rotation.set(-2.68 + 3.68 * plunge, -0.14 + 0.26 * plunge, -0.12 * (1 - plunge));
+          rElbow.rotation.set(-0.62 + 0.84 * plunge, 0, 0);
+          leftArm.rotation.set(-2.45 + 3.05 * plunge, 0.22 * (1 - plunge), 0.18 * (1 - plunge));
+          lElbow.rotation.set(-0.68 + 0.82 * plunge, 0, 0);
+          cleaverGroup.rotation.set(Math.PI * (0.20 + 0.48 * plunge), 0, 0);
+          lHipX = -0.40 - 0.24 * plunge;
+          lKneeX = 0.64 + 0.18 * plunge;
+          rHipX = -0.34 + 0.72 * plunge;
+          rKneeX = 0.58 - 0.24 * plunge;
+          capeLift = 0.85 * hop + 0.48 * plunge;
+          capeHemLift = 0.72 * hop + 0.38 * plunge;
+        } else if (u < 0.72) {
+          // Embedded-blade seismic impact hold!
+          const hp = (u - 0.28) / 0.44;
+          const tremor = Math.sin(time * 55) * 0.018 * (1 - hp);
+          bodyY = -0.22 + tremor;
+          bodyZ = 0.26;
+          torso.rotation.set(0.62 + tremor * 1.5, 0.08, 0);
+          headPitch = 0.22;
+          rightArm.rotation.set(1.00, 0.12, 0);
+          rElbow.rotation.set(0.22, 0, 0);
+          leftArm.rotation.set(0.60, 0, 0);
+          lElbow.rotation.set(0.14, 0, 0);
+          cleaverGroup.rotation.set(Math.PI * 0.68, 0, 0);
+          lHipX = -0.64;
+          lKneeX = 0.82;
+          rHipX = 0.38;
+          rKneeX = 0.34;
+          capeLift = 0.56 * (1 - hp * 0.55);
+          capeHemLift = 0.48 * (1 - hp * 0.55);
+        } else {
+          // Heavy wrench recovery hauling greatsword out of cracked stone
+          const rp = (u - 0.72) / 0.28;
+          const ease = 1 - (rp * rp * (3 - 2 * rp));
+          bodyY = -0.22 * ease;
+          bodyZ = 0.26 * ease;
+          torso.rotation.set(0.62 * ease, 0.08 * ease, 0);
+          headPitch = 0.22 * ease;
+          rightArm.rotation.set(1.00 * ease, 0.12 * ease, -0.12 * (1 - ease));
+          rElbow.rotation.set(0.22 * ease, 0, 0);
+          leftArm.rotation.set(0.60 * ease, 0, 0.06 * (1 - ease));
+          lElbow.rotation.set(0.14 * ease, 0, 0);
+          cleaverGroup.rotation.set(Math.PI * (0.44 + 0.24 * ease), 0, 0);
+          lHipX = -0.64 * ease;
+          lKneeX = 0.82 * ease;
+          rHipX = 0.38 * ease;
+          rKneeX = 0.34 * ease;
+        }
         runeEdgeMat.color.setHex(0xffe888);
         bossEyeMat.color.setHex(0xffd060);
 
-        if (u < 0.65) {
-          const fade = 1 - u / 0.65;
+        if (u < 0.72) {
+          const fade = 1 - u / 0.72;
           slamRingGroup.visible = true;
-          slamOuter.scale.setScalar(slamRadius * (1 + u * 0.16));
+          slamOuter.scale.setScalar(slamRadius * (1 + u * 0.18));
           slamFill.scale.setScalar(slamRadius);
-          slamWave.scale.setScalar(slamRadius * (0.95 + u * 0.35));
+          slamWave.scale.setScalar(slamRadius * (0.95 + u * 0.38));
+          slamRunePivot.scale.setScalar(slamRadius * (1 + u * 0.10));
+          slamRunePivot.rotation.y = time * 5.0;
+          slamRuneMat.opacity = 0.78 * fade;
           slamFillMat.opacity = 0.38 * fade * fade;
           slamOuterMat.opacity = 0.95 * fade;
           slamWaveMat.opacity = 0.90 * fade;
           slamOuterMat.color.setHex(0xffe07a);
         }
+      } else if (attackKind === 'backhand') {
+        // REVERSE MOLTEN SWEEP STRIKE: explosive low-to-high backhand greatsword uppercut!
+        bodyY = (-0.12 * (1 - snap) + 0.10 * Math.sin(clamp(u / 0.65, 0, 1) * Math.PI)) * hold;
+        bodyZ = (-0.08 + 0.34 * snap) * hold;
+        lHipX = (0.24 + 0.34 * snap) * hold;
+        lKneeX = (0.44 - 0.18 * snap) * hold;
+        rHipX = (-0.44 - 0.22 * snap) * hold;
+        rKneeX = (0.66 - 0.12 * snap) * hold;
+        torso.rotation.set((0.16 - 0.34 * snap) * hold, (0.90 - 1.98 * snap) * hold, (0.14 - 0.32 * snap) * hold);
+        headYaw = -torso.rotation.y * 0.62;
+        rightArm.rotation.set((-0.34 - 1.24 * snap) * hold, (1.08 - 2.48 * snap) * hold, (0.36 - 1.12 * snap) * hold);
+        rElbow.rotation.set((-0.82 + 1.02 * snap) * hold, 0, 0);
+        leftArm.rotation.set((-0.72 + 1.16 * snap) * hold, (0.44 - 0.96 * snap) * hold, 0.28 * hold);
+        lElbow.rotation.set(-0.48 * (1 - snap), 0, 0);
+        cleaverGroup.rotation.set(Math.PI * (0.56 + 0.08 * snap * hold), 0, (-0.34 + 0.74 * snap) * hold);
+        capeLift = 0.54 * Math.sin(u * Math.PI) + 0.18;
+        capeRoll = 0.56 * snap * hold;
+        runeEdgeMat.color.setHex(0xffe078);
+        bossEyeMat.color.setHex(0xffaa38);
+
+        if (u < 0.72) {
+          const su = u / 0.72;
+          const arcEase = 1 - Math.pow(1 - su, 2.4);
+          const alpha = Math.pow(Math.sin(su * Math.PI), 0.72);
+          cleaveArc.visible = true;
+          cleaveRim.visible = true;
+          cleaveArc.material.opacity = alpha * 0.90;
+          cleaveRim.material.opacity = alpha * 0.86;
+          cleavePivot.scale.set(-1, 1, 1);
+          cleavePivot.rotation.set(0.24 - arcEase * 0.42, 0.96 - arcEase * 2.04, 0.34 - arcEase * 0.46);
+        }
       } else {
-        // FURNACE CLEAVE STRIKE: wide blazing ember arc
-        torso.rotation.y = -0.82 + 1.78 * ease;
-        torso.rotation.x = -0.20 + 0.44 * ease;
-        rightArm.rotation.x = -2.30 + 3.05 * ease;
-        rightArm.rotation.z = -0.62 + 0.92 * ease;
-        leftArm.rotation.x = -0.65 * (1 - ease);
-        leftArm.rotation.z = 0;
-        cleaverGroup.rotation.x = Math.PI * 0.48;
+        // FURNACE CLEAVE STRIKE: titanic forehand horizontal-diagonal molten sweep!
+        bodyY = (-0.09 * (1 - snap) + 0.07 * Math.sin(clamp(u / 0.65, 0, 1) * Math.PI)) * hold;
+        bodyZ = (-0.10 + 0.36 * snap) * hold;
+        lHipX = (-0.44 - 0.24 * snap) * hold;
+        lKneeX = (0.62 + 0.12 * snap) * hold;
+        rHipX = (0.28 + 0.40 * snap) * hold;
+        rKneeX = (0.42 - 0.18 * snap) * hold;
+        torso.rotation.set((-0.22 + 0.56 * snap) * hold, (-0.94 + 2.08 * snap) * hold, (-0.12 + 0.30 * snap) * hold);
+        headYaw = -torso.rotation.y * 0.62;
+        rightArm.rotation.set((-1.92 + 2.68 * snap) * hold, (-0.58 + 2.02 * snap) * hold, (-0.70 + 0.96 * snap) * hold);
+        rElbow.rotation.set((-0.78 + 0.98 * snap) * hold, 0, 0.18 * snap * hold);
+        leftArm.rotation.set((-0.78 + 1.22 * snap) * hold, (-0.34 + 0.92 * snap) * hold, 0.22 * hold);
+        lElbow.rotation.set(-0.44 * (1 - snap), 0, 0);
+        cleaverGroup.rotation.set(Math.PI * (0.38 + 0.22 * snap * hold), 0, (-0.22 + 0.58 * snap) * hold);
+        capeLift = 0.56 * Math.sin(u * Math.PI) + 0.18;
+        capeRoll = -0.58 * snap * hold;
         runeEdgeMat.color.setHex(0xffd468);
         bossEyeMat.color.setHex(0xff9c30);
 
-        const alpha = Math.sin(u * Math.PI);
-        cleaveArc.visible = true;
-        cleaveRim.visible = true;
-        cleaveArc.material.opacity = alpha * 0.88;
-        cleaveRim.material.opacity = alpha * 0.82;
-        cleavePivot.rotation.y = -1.18 + u * 2.36;
+        if (u < 0.72) {
+          const su = u / 0.72;
+          const arcEase = 1 - Math.pow(1 - su, 2.4);
+          const alpha = Math.pow(Math.sin(su * Math.PI), 0.72);
+          cleaveArc.visible = true;
+          cleaveRim.visible = true;
+          cleaveArc.material.opacity = alpha * 0.90;
+          cleaveRim.material.opacity = alpha * 0.86;
+          cleavePivot.scale.set(1, 1, 1);
+          cleavePivot.rotation.set(-0.18 + arcEase * 0.36, -0.96 + arcEase * 2.04, -0.26 + arcEase * 0.42);
+        }
       }
     } else {
-      torso.rotation.y = moving ? Math.sin(stompPhase) * 0.12 : 0;
-      torso.rotation.x = moving ? 0.09 : 0.03;
-      rightArm.rotation.x = moving ? stride * 0.38 : -0.10;
-      rightArm.rotation.z = -0.12;
-      leftArm.rotation.x = moving ? -stride * 0.38 : 0;
-      leftArm.rotation.z = 0.06;
-      cleaverGroup.rotation.x = Math.PI * 0.44;
+      torso.rotation.set(moving ? 0.09 : 0.03, moving ? Math.sin(stompPhase) * 0.12 : 0, 0);
+      rightArm.rotation.set(moving ? stride * 0.38 : -0.10, 0, -0.12);
+      leftArm.rotation.set(moving ? -stride * 0.38 : 0, 0, 0.06);
       const idleRunePulse = Math.sin(time * 4.4) * 0.5 + 0.5;
       runeTmpCol.copy(runeIdleLow).lerp(runeIdleHigh, idleRunePulse);
       runeEdgeMat.color.copy(runeTmpCol);
       bossEyeMat.color.setHex(0xff5c18);
     }
+
+    leftLeg.hip.rotation.x = lHipX;
+    leftLeg.knee.rotation.x = lKneeX;
+    rightLeg.hip.rotation.x = rHipX;
+    rightLeg.knee.rotation.x = rKneeX;
+
+    capePivot.rotation.set(capeLift, 0, capeRoll);
+    capeHemPivot.rotation.set(capeHemLift, 0, capeRoll * 0.75);
+    headPivot.rotation.set(headPitch, headYaw, 0);
 
     bossEyeHaloMat.opacity = eyeHaloOpacity;
     for (let i = 0; i < eyeMeshes.length; i++) {
@@ -3012,21 +3739,20 @@ export function createBossModel() {
     if (hitTimer > 0) {
       const h = clamp(hitTimer / 0.18, 0, 1);
       torso.rotation.x -= 0.24 * h;
-      bodyPivot.position.z = -0.08 * h;
-    } else {
-      bodyPivot.position.z = 0;
+      bodyZ -= 0.08 * h;
     }
 
-    const shScale = clamp(1.0 - bodyY * 0.35, 0.90, 1.12);
+    const shScale = clamp(1.0 - bodyY * 0.35, 0.88, 1.15);
+    contactShadow.position.z = bodyZ * 0.75;
     contactShadow.scale.set(shScale, shScale, 1);
-    bodyPivot.position.y = bodyY;
+    bodyPivot.position.set(0, bodyY, bodyZ);
 
     return { stomped };
   }
 
   return {
     group,
-    parts: { bodyPivot, torso, headPivot, leftArm, rightArm, capePivot, capeHemPivot, slamRingGroup },
+    parts: { bodyPivot, torso, headPivot, leftArm, lElbow, rightArm, rElbow, capePivot, capeHemPivot, slamRingGroup },
     updateAnimation,
     setHealthRatio,
     triggerFlash: flash.trigger,

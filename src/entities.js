@@ -567,12 +567,16 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
     prevAngle: 0,
     angularVel: 0,
     swingTimer: 0,
-    swingDuration: 0.32,
+    swingDuration: 0.34,
     swingCooldown: 0,
     swingDir: 1,
     comboStep: 0,
     activeComboStep: 0,
     comboResetTimer: 0,
+    swingVfxEmitted: false,
+    heavyImpactVfxEmitted: false,
+    attackBufferTimer: 0,
+    attackBufferAimAngle: null,
     swingHitSet: new Set(),
     invulnTimer: 0,
     hitTimer: 0,
@@ -680,9 +684,9 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
         attackRange: 2.55,
         slamRadius: 2.85,
         telegraphDur: 0.58,
-        slamTelegraphDur: 0.55,
-        strikeDur: 0.34,
-        slamStrikeDur: 0.38,
+        slamTelegraphDur: 0.58,
+        strikeDur: 0.42,
+        slamStrikeDur: 0.58,
         attackCooldown: 1.12,
         damage: 2,
         goldDrop: 45 + depth * 15,
@@ -732,7 +736,8 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
       aggro: false,
       bossAwakened: false,
       attackState: 'none', // 'none' | 'telegraph' | 'strike'
-      attackKind: 'cleave', // for boss: 'cleave' | 'slam'
+      attackKind: 'cleave', // for boss: 'cleave' | 'backhand' | 'slam'
+      attackVariant: 0, // alternating swing style for skeletons
       attackCount: 0,
       attackTimer: 0,
       attackDidHit: false,
@@ -909,38 +914,33 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
       player.angle = aimAngle;
     }
 
-    // 3-Hit Combo progression: 0 (Forehand Sweep) -> 1 (Backhand Return) -> 2 (Heavy Overhead Cleave)
+    // 3-Hit Combo progression: 0 (Forehand Diagonal Cut) -> 1 (Rising Backhand) -> 2 (Leaping Overhead Cleave)
     const step = player.comboResetTimer > 0 ? player.comboStep : 0;
     player.activeComboStep = step;
     player.comboStep = (step + 1) % 3;
 
     if (step === 2) {
-      player.swingDuration = 0.42;
+      player.swingDuration = 0.48;
       player.swingCooldown = 0.56;
       player.swingDir = 1;
       player.comboResetTimer = 0.95;
     } else if (step === 1) {
-      player.swingDuration = 0.30;
-      player.swingCooldown = 0.41;
+      player.swingDuration = 0.33;
+      player.swingCooldown = 0.39;
       player.swingDir = -1;
       player.comboResetTimer = 1.15;
     } else {
-      player.swingDuration = 0.32;
-      player.swingCooldown = 0.41;
+      player.swingDuration = 0.34;
+      player.swingCooldown = 0.39;
       player.swingDir = 1;
       player.comboResetTimer = 1.15;
     }
 
     player.swingTimer = player.swingDuration;
+    player.swingVfxEmitted = false;
+    player.heavyImpactVfxEmitted = false;
     player.swingHitSet.clear();
     player.isSwinging = true;
-    particles?.emitSlash?.(
-      player,
-      player.angle,
-      step === 2 ? 1.85 : 1.55,
-      step === 2 ? 0xffc458 : 0xffd28a,
-      { heavy: step === 2, comboStep: step }
-    );
     cb.onSound?.('swordSwing', { comboStep: step, heavy: step === 2 });
     return true;
   }
@@ -1043,12 +1043,14 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
     cb.onSound?.('hit', { isBoss: enemy.isBoss, heavy: isHeavy });
     cb.onCameraShake?.(enemy.isBoss ? (isHeavy ? 0.30 : 0.22) : (isHeavy ? 0.22 : 0.14));
 
-    // Crisp micro-hitstop (~32ms heavy blows/kills, ~45ms boss hits/kills)
+    // Crisp micro-hitstop (~24ms standard, ~38ms heavy blows/kills, ~48ms boss hits/kills)
     if (!isTrap) {
       if (enemy.isBoss) {
-        hitstopTimer = Math.max(hitstopTimer, 0.045);
+        hitstopTimer = Math.max(hitstopTimer, isHeavy || enemy.hp <= 0 ? 0.048 : 0.036);
       } else if (isHeavy || enemy.hp <= 0) {
-        hitstopTimer = Math.max(hitstopTimer, 0.032);
+        hitstopTimer = Math.max(hitstopTimer, 0.038);
+      } else {
+        hitstopTimer = Math.max(hitstopTimer, 0.022);
       }
     }
 
@@ -1107,16 +1109,41 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
 
   function evaluatePlayerSwordHits() {
     if (player.swingTimer <= 0) return;
-    const isHeavy = player.activeComboStep === 2;
+    const step = player.activeComboStep;
+    const isHeavy = step === 2;
     const progress = 1 - player.swingTimer / player.swingDuration;
-    const hitStart = isHeavy ? 0.27 : 0.16;
-    const hitEnd = isHeavy ? 0.64 : 0.60;
+
+    // Emit blade-wake slash sparks right as the sword accelerates out of anticipation!
+    const vfxTrigger = isHeavy ? 0.29 : 0.17;
+    if (!player.swingVfxEmitted && progress >= vfxTrigger) {
+      player.swingVfxEmitted = true;
+      particles?.emitSlash?.(
+        player,
+        player.angle,
+        isHeavy ? 1.95 : 1.60,
+        isHeavy ? 0xffc458 : 0xffd28a,
+        { heavy: isHeavy, comboStep: step, reverse: step === 1 }
+      );
+    }
+
+    // Combo 3 Overhead Executioner's Cleave: flagstone impact dust & molten spark wave on slam!
+    if (isHeavy && !player.heavyImpactVfxEmitted && progress >= 0.50) {
+      player.heavyImpactVfxEmitted = true;
+      const slamX = player.x + Math.sin(player.angle) * 1.18;
+      const slamZ = player.z + Math.cos(player.angle) * 1.18;
+      particles?.emitFootstepDust?.({ x: slamX, z: slamZ }, false);
+      particles?.emitShockwave?.({ x: slamX, z: slamZ }, 1.25, 0xffd262, 0.24);
+      cb.onCameraShake?.(0.11);
+    }
+
+    const hitStart = isHeavy ? 0.29 : 0.17;
+    const hitEnd = isHeavy ? 0.62 : 0.56;
     if (progress < hitStart || progress > hitEnd) return;
 
-    const reach = isHeavy ? 2.52 : 2.30;
+    const reach = isHeavy ? 2.58 : 2.32;
     const fwdX = Math.sin(player.angle);
     const fwdZ = Math.cos(player.angle);
-    const cosHalfArc = Math.cos(((isHeavy ? 72 : 65) * Math.PI) / 180);
+    const cosHalfArc = Math.cos(((isHeavy ? 72 : 66) * Math.PI) / 180);
 
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
@@ -1658,23 +1685,46 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
           e.attackDidHit = false;
           e.slamImpactDone = false;
           if (e.isBoss && e.attackKind !== 'slam') {
-            particles?.emitSlash?.(e, e.angle, 2.35, 0xff7b28, { heavy: true });
+            particles?.emitSlash?.(e, e.angle, 2.45, 0xff7b28, {
+              heavy: true,
+              reverse: e.attackKind === 'backhand',
+              comboStep: e.attackKind === 'backhand' ? 1 : 0,
+            });
+            particles?.emitFootstepDust?.(e, true);
             cb.onSound?.('swordSwing', { isBoss: true, heavy: true });
             cb.onCameraShake?.(0.18);
+          } else if (e.type === 'skeleton') {
+            particles?.emitSlash?.(e, e.angle, 1.32, 0xd8c896, {
+              heavy: false,
+              comboStep: e.attackVariant === 1 ? 1 : 0,
+            });
           }
         }
       } else if (e.attackState === 'strike') {
         e.attackTimer += dt;
         attackProgress = clamp(e.attackTimer / curStrikeDur, 0, 1);
-        // Lunging enemies step slightly forward on strike
+        // Explosive ballistic forward surge for leaping monsters & combat step-in for melee swings
         if (e.type === 'rat' || e.type === 'slime') {
-          moveX = Math.sin(e.angle) * e.speed * 0.78 * dt;
-          moveZ = Math.cos(e.angle) * e.speed * 0.78 * dt;
+          const surgeWindow = e.type === 'slime' ? 0.70 : 0.74;
+          if (attackProgress < surgeWindow) {
+            const p = attackProgress / surgeWindow;
+            const surge = Math.sin(p * Math.PI) * 1.35;
+            moveX = Math.sin(e.angle) * e.speed * surge * dt;
+            moveZ = Math.cos(e.angle) * e.speed * surge * dt;
+          }
+        } else if (e.type === 'skeleton' && attackProgress < 0.52) {
+          const surge = Math.sin((attackProgress / 0.52) * Math.PI) * 0.55;
+          moveX = Math.sin(e.angle) * e.speed * surge * dt;
+          moveZ = Math.cos(e.angle) * e.speed * surge * dt;
+        } else if (e.isBoss && e.attackKind !== 'slam' && attackProgress < 0.45) {
+          const surge = Math.sin((attackProgress / 0.45) * Math.PI) * 0.65;
+          moveX = Math.sin(e.angle) * e.speed * surge * dt;
+          moveZ = Math.cos(e.angle) * e.speed * surge * dt;
         }
 
         if (e.isBoss && e.attackKind === 'slam') {
-          // Crypt Ground-Slam radial impact shockwave!
-          if (!e.slamImpactDone && attackProgress >= 0.24) {
+          // Crypt Ground-Slam radial impact shockwave right as the colossal blade slams into flagstones!
+          if (!e.slamImpactDone && attackProgress >= 0.27) {
             e.slamImpactDone = true;
             const slamRad = e.slamRadius || 2.85;
             particles?.emitGroundSlam?.(e, slamRad);
@@ -1682,21 +1732,23 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
             particles?.emitShockwave?.(e, 2.45, 0xffa638, 0.32, 0.06);
             particles?.emitScorchDecal?.(e, 2.3);
             cb.onSound?.('bossSlam', { isBoss: true });
-            cb.onCameraShake?.(0.44);
+            cb.onCameraShake?.(0.46);
             if (!e.attackDidHit && distToPlayer <= slamRad + player.radius * 0.45) {
               e.attackDidHit = true;
               damagePlayer(e.damage, e.x, e.z, 'playerHit');
             }
           }
         } else {
-          // Standard / Furnace Cleave directional hit check mid-strike
-          if (!e.attackDidHit && attackProgress >= 0.30 && attackProgress <= 0.72) {
+          // Standard / Furnace Cleave / Backhand Sweep directional hit check mid-strike
+          const hitMin = e.isBoss ? 0.22 : 0.28;
+          const hitMax = e.isBoss ? 0.62 : 0.68;
+          if (!e.attackDidHit && attackProgress >= hitMin && attackProgress <= hitMax) {
             const hitReach = e.attackRange + player.radius * 0.75;
             if (distToPlayer <= hitReach) {
               const fwdX = Math.sin(e.angle);
               const fwdZ = Math.cos(e.angle);
               const dot = distToPlayer > 0.001 ? (dx * fwdX + dz * fwdZ) / distToPlayer : 1;
-              if (dot > (e.isBoss ? 0.15 : 0.25) || distToPlayer < e.radius + player.radius + 0.35) {
+              if (dot > (e.isBoss ? 0.12 : 0.25) || distToPlayer < e.radius + player.radius + 0.35) {
                 e.attackDidHit = true;
                 damagePlayer(e.damage, e.x, e.z, 'playerHit');
               }
@@ -1717,8 +1769,12 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
           e.attackTimer = 0;
           e.angle = Math.atan2(dx, dz);
           if (e.isBoss) {
-            // Alternate Furnace Cleave and Crypt Ground-Slam!
-            e.attackKind = (e.attackCount % 2 === 1) ? 'slam' : 'cleave';
+            // 3-Move Dread Lord Boss Rotation: Furnace Cleave -> Crypt Ground-Slam -> Reverse Molten Sweep
+            const bossCycle = e.attackCount % 3;
+            e.attackKind = bossCycle === 1 ? 'slam' : (bossCycle === 2 ? 'backhand' : 'cleave');
+            e.attackCount++;
+          } else {
+            e.attackVariant = e.attackCount % 2;
             e.attackCount++;
           }
         } else if (distToPlayer > e.attackRange * 0.82) {
@@ -1791,6 +1847,7 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
           moving: isMoving,
           attackState: e.attackState,
           attackKind: e.attackKind,
+          attackVariant: e.attackVariant,
           attackProgress,
           hitTimer: e.hitTimer,
           slamRadius: e.slamRadius,
@@ -1912,6 +1969,7 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
 
     // Timers
     if (player.swingCooldown > 0) player.swingCooldown = Math.max(0, player.swingCooldown - simDt);
+    if (player.attackBufferTimer > 0) player.attackBufferTimer = Math.max(0, player.attackBufferTimer - safeDt);
     if (player.comboResetTimer > 0) {
       player.comboResetTimer = Math.max(0, player.comboResetTimer - simDt);
       if (player.comboResetTimer <= 0) player.comboStep = 0;
@@ -1976,9 +2034,30 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
               }
             }
           }
-          startPlayerSwing(aimAngle);
+          if (!startPlayerSwing(aimAngle)) {
+            // Responsive 0.18s combo input buffer so chaining 1 -> 2 -> 3 feels silky-smooth!
+            player.attackBufferTimer = 0.18;
+            player.attackBufferAimAngle = aimAngle;
+          }
           manualInput.attack = false;
           manualInput.aimAngle = null;
+        } else if (player.attackBufferTimer > 0 && player.swingCooldown <= 0 && player.swingTimer <= 0) {
+          let aimAngle = player.attackBufferAimAngle;
+          if (aimAngle === null) {
+            let bestDist = 3.0;
+            for (const e of enemies) {
+              if (!e.alive) continue;
+              const d = Math.hypot(e.x - player.x, e.z - player.z);
+              if (d < bestDist) {
+                bestDist = d;
+                aimAngle = Math.atan2(e.x - player.x, e.z - player.z);
+              }
+            }
+          }
+          if (startPlayerSwing(aimAngle)) {
+            player.attackBufferTimer = 0;
+            player.attackBufferAimAngle = null;
+          }
         }
       }
     }
@@ -1990,7 +2069,7 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
       wantsMove = ai.wantsMove;
     }
 
-    // Apply player movement + knockback with solid collision
+    // Apply player movement + tactile combat step-in lunge + knockback with solid collision
     const kbMoveX = player.kbX * simDt;
     const kbMoveZ = player.kbZ * simDt;
     const kbDecay = Math.pow(0.0012, simDt);
@@ -2001,11 +2080,43 @@ export function createGameWorld(scene, levelData, particles, callbacks = {}, car
       player.kbZ = 0;
     }
 
-    const stepX = moveDirX * playerSpeed * simDt;
-    const stepZ = moveDirZ * playerSpeed * simDt;
+    let swingLungeX = 0;
+    let swingLungeZ = 0;
+    let swingMoveScale = 1.0;
+    if (player.swingTimer > 0) {
+      const sp = 1 - player.swingTimer / player.swingDuration;
+      const isHeavy = player.activeComboStep === 2;
+      swingMoveScale = isHeavy ? 0.42 : 0.62;
+      const lStart = isHeavy ? 0.28 : 0.16;
+      const lEnd = isHeavy ? 0.54 : 0.44;
+      if (sp >= lStart && sp <= lEnd) {
+        // Gentle brake if already face-to-face with an enemy so step-in feels grounded
+        let brake = 1.0;
+        const fwdX = Math.sin(player.angle);
+        const fwdZ = Math.cos(player.angle);
+        for (let i = 0; i < enemies.length; i++) {
+          const e = enemies[i];
+          if (!e.alive) continue;
+          const edx = e.x - player.x;
+          const edz = e.z - player.z;
+          const d = Math.hypot(edx, edz);
+          if (d < player.radius + e.radius + 0.45 && (edx * fwdX + edz * fwdZ) > 0) {
+            brake = 0.25;
+            break;
+          }
+        }
+        const lu = (sp - lStart) / (lEnd - lStart);
+        const lungeSpd = (isHeavy ? 4.4 : 2.9) * Math.sin(lu * Math.PI) * brake;
+        swingLungeX = fwdX * lungeSpd * simDt;
+        swingLungeZ = fwdZ * lungeSpd * simDt;
+      }
+    }
+
+    const stepX = moveDirX * playerSpeed * swingMoveScale * simDt;
+    const stepZ = moveDirZ * playerSpeed * swingMoveScale * simDt;
     const moveSpeedRatio = Math.hypot(moveDirX, moveDirZ);
 
-    moveEntityWithCollision(player, stepX + kbMoveX, stepZ + kbMoveZ);
+    moveEntityWithCollision(player, stepX + swingLungeX + kbMoveX, stepZ + swingLungeZ + kbMoveZ);
 
     // Track rotational velocity for dynamic flowing cloak & torch flame lag
     player.prevAngle = player.angle;

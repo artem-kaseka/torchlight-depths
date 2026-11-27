@@ -723,28 +723,48 @@ export function createParticleSystem(scene) {
     const py = (pos.y ?? 0) + 0.86;
     const pz = pos.z ?? 0;
     const isHeavy = !!(opts && opts.heavy);
-    const count = isHeavy ? 20 : 12;
-    const span = isHeavy ? 2.15 : 1.9;
+    const comboStep = opts && typeof opts.comboStep === 'number' ? opts.comboStep : (isHeavy ? 2 : 0);
+    const reverse = !!(opts && opts.reverse);
+    const count = isHeavy ? 24 : 14;
+    const span = isHeavy ? 2.24 : 1.98;
+    const dirSign = reverse ? -1 : 1;
 
     for (let i = 0; i < count; i++) {
       const u = i / (count - 1);
-      const a = angle - span * 0.5 + u * span;
-      const r = radius * (isHeavy ? (0.78 + Math.random() * 0.36) : (0.72 + Math.random() * 0.34));
+      const sweepU = reverse ? (1 - u) : u;
+      const a = angle - span * 0.5 + sweepU * span;
+      const r = radius * (isHeavy ? (0.76 + Math.random() * 0.38) : (0.72 + Math.random() * 0.34));
       const sx = Math.sin(a);
       const cz = Math.cos(a);
-      const sparkSize = isHeavy ? (0.048 + Math.random() * 0.042) : (0.038 + Math.random() * 0.032);
+      const sparkSize = isHeavy ? (0.050 + Math.random() * 0.044) : (0.038 + Math.random() * 0.032);
+
+      // Shape spark height arc to match each combo cut plane (high-to-low, low-to-high, overhead slam)
+      let yOff = (Math.random() - 0.5) * 0.16;
+      let vy = 0.35 + Math.random() * 0.95;
+      if (comboStep === 2) {
+        yOff = 0.52 - u * 0.78;
+        vy = 0.25 + Math.random() * 1.45;
+      } else if (comboStep === 1 || reverse) {
+        yOff = -0.22 + u * 0.48;
+        vy = 0.75 + Math.random() * 1.15;
+      } else {
+        yOff = 0.24 - u * 0.42;
+        vy = 0.20 + Math.random() * 0.85;
+      }
+
+      const tanSpd = (isHeavy ? 1.55 : 1.35) * dirSign;
       spawnParticle(glowPool, {
         x: px + sx * r,
-        y: py + (isHeavy ? (0.42 - u * 0.65) : (Math.random() - 0.5) * 0.18),
+        y: py + yOff,
         z: pz + cz * r,
-        vx: sx * (isHeavy ? (2.3 + Math.random() * 2.3) : (1.5 + Math.random() * 1.7)) + cz * 1.15,
-        vy: isHeavy ? (0.5 + Math.random() * 1.4) : (0.3 + Math.random() * 0.9),
-        vz: cz * (isHeavy ? (2.3 + Math.random() * 2.3) : (1.5 + Math.random() * 1.7)) - sx * 1.15,
-        sx: sparkSize * 0.72,
-        sy: sparkSize * 0.72,
-        sz: sparkSize * 1.75,
+        vx: sx * (isHeavy ? (2.4 + Math.random() * 2.4) : (1.5 + Math.random() * 1.8)) + cz * tanSpd,
+        vy,
+        vz: cz * (isHeavy ? (2.4 + Math.random() * 2.4) : (1.5 + Math.random() * 1.8)) - sx * tanSpd,
+        sx: sparkSize * 0.68,
+        sy: sparkSize * 0.68,
+        sz: sparkSize * 1.95,
         ry: a,
-        life: isHeavy ? (0.24 + Math.random() * 0.22) : (0.18 + Math.random() * 0.18),
+        life: isHeavy ? (0.25 + Math.random() * 0.22) : (0.18 + Math.random() * 0.18),
         gravity: -4.8,
         drag: 0.92,
         color: i % 3 === 0 ? 0xfff8dc : (isHeavy ? 0xffb848 : color),
